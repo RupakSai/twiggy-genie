@@ -5,16 +5,23 @@ import { authenticate, sameOrigin } from '@/lib/auth';
 import { contracts, toolNames } from '@/lib/contracts';
 import { toolResult } from '@/lib/commerce';
 import { AppError, errorDetails, rateLimit, readJson } from '@/lib/db';
+import { publicMcpUrl } from '@/lib/personal-tokens';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const mcpUrl = publicMcpUrl();
+const branding = mcpUrl ? {
+  websiteUrl: new URL('/', mcpUrl).href,
+  icons: [{ src: new URL('/connector-icon.png', mcpUrl).href, mimeType: 'image/png', sizes: ['192x192'] }],
+} : {};
 
 async function handle(request: Request) {
   try {
     if (!sameOrigin(request)) throw new AppError('ORIGIN', 'Origin is not allowed.', 403);
     const user = await authenticate(request, 'mcp');
     await rateLimit('mcp', user.id, 160, 60);
-    const server = new McpServer({ name: 'twiggy-genie', version: '1.0.0' });
+    const server = new McpServer({ name: 'twiggy-genie', title: 'Twiggy Genie', version: '1.0.0', ...branding });
     for (const name of toolNames) {
       const { schema, description } = contracts[name];
       server.registerTool(name, {
