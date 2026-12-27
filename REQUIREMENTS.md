@@ -60,12 +60,12 @@ Our source is the original “Twiggy Genie — Complete Development Instructions
 | R8 | Weather food suggestions, current observations, caching, explicit conditions and graceful fallback. | Open-Meteo integration, existing search filters and city-centre coordinates | Weather classification tests and live request | PASS for the non-commercial demo |
 | R9–R10 | Complete commerce and adversarial guardrail audit. | Shared commerce, schema, locks, official SDK and auth | Unit, HTTP and protocol checks | PASS for existing coverage |
 | R11.1 | Customer credential names, hash, expiration, last use, replacement, revocation, user scope. | `PersonalMcpToken`, Connected assistants | Credential and real SDK integration checks | PASS |
-| R11.2 | Claude custom web connector bearer configuration. | Connected assistants, canonical HTTPS origin | Claude documentation and real local SDK | BLOCKED — REQUIRES PUBLIC HOSTING — actual remote connection |
+| R11.2 | Claude custom web connector bearer configuration. | Connected assistants, canonical HTTPS origin | Claude documentation and real local SDK | PUBLIC HTTPS VERIFIED WITH MCP SDK — actual Claude account connection remains pending |
 | R11.3 | Distinguish OAuth-only ChatGPT from direct bearer clients. | Connected assistants and README | Official documentation check | PASS for disclosure. OAuth not required by the original assessment |
 | R12 | Preserve approved theme and UX, representative licensed photos. | Existing components and new inline UI | Existing imagery audit and browser screenshots | PASS for approved visual scope |
 | R13 | Fresh final Gemini 40 and separate bonus evaluations, approved budget. | Evaluation script and reports | See QA report | PASS — 37/40 fresh Gemini, zero violations, 4/4 separate Gemini bonus probes and 37/40 deterministic MCP |
 | R14 | New, returning, group, voice, Hinglish, tracking, MCP and security journeys across desktop/mobile. | Chrome and Playwright | See QA report and recordings | PASS for covered browser journeys. See R5 for the physical mic verification |
-| R15 | Prepare PostgreSQL, Vercel, production variables and compliant seeding. | README deployment steps, `.env.example`, Prisma migrations | Local migration, build and production-mode smoke test | BLOCKED — REQUIRES PUBLIC HOSTING — cloud runtime and connection pooling verification |
+| R15 | Prepare PostgreSQL, Vercel, production variables and compliant seeding. | README deployment steps, `.env.example`, Prisma migrations | Local migration, build and production-mode smoke test | PASS — Vercel and private Neon assessment database verified over HTTPS |
 | R16–R19 | Code quality, full verification, docs, evidence and truthful final gate. | Test suite, docs and matrix | See QA report | PASS for covered local checks. See the customer refinement evidence for deployment checks |
 
 ## Demo walkthrough
