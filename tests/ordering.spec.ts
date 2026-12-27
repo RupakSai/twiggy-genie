@@ -226,6 +226,10 @@ test('sign-in failures stay in the authentication dialog and clear on switching 
   await expect(dialog).toBeHidden();
   await launch.click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await dialog.getByRole('button', { name: /New to Twiggy/ }).click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await launch.click();
+  await expect(dialog.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
 test('real MCP client validates bearer scope and discovers and calls the eight tools', async ({ request, baseURL, isMobile }) => {
