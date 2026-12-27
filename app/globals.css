@@ -760,12 +760,26 @@ svg { flex-shrink: 0; }
 .chat-history-order { display: flex; justify-content: space-between; align-items: start; gap: 15px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 .chat-history-order span, .chat-history-order small { display: block; }
 .chat-history-order small { color: var(--muted); margin-top: 2px; }
-.composer { isolation: isolate; }
-.floating-composer::after { content: ""; pointer-events: none; position: absolute; inset: -16px -26px; z-index: -2; border-radius: 32px;
-  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--accent) 41%, transparent) 5%, transparent 72%);
-  filter: blur(19px); opacity: .55; transform: scale(1.035); animation: genie-aura 6s ease-in-out infinite;
-  transition: opacity 220ms ease, filter 220ms ease; }
-.floating-composer:focus-within::after, .floating-composer[data-busy="true"]::after { animation: none; opacity: .88; filter: blur(17px); }
+.bottom-dock:has(> .floating-composer)::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: auto -26px -14px;
+  height: 108px;
+  z-index: -1;
+  border-radius: 32px;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--accent) 38%, transparent) 35%, transparent 76%);
+  filter: blur(19px);
+  opacity: .55;
+  transform: scale(1.035);
+  animation: genie-aura 6s ease-in-out infinite;
+  transition: opacity 220ms ease, filter 220ms ease;
+}
+.bottom-dock:has(> .floating-composer:is(:focus-within, [data-busy="true"]))::before {
+  animation: none;
+  opacity: .88;
+  filter: blur(17px);
+}
 @keyframes genie-aura { 50% { opacity: .74; transform: scale(1.075); } }
 .voice-toggle { position: relative; }
 .voice-toggle[aria-pressed="true"] { background: var(--tint); color: var(--accent-text); }
@@ -777,4 +791,4 @@ svg { flex-shrink: 0; }
 .voice-toggle:is(:hover, :focus-visible) .voice-wave { display: none; }
 .voice-error { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; max-width: min(260px, 64vw); padding: 5px 9px; background: var(--surface); border-radius: 7px; box-shadow: 0 2px 8px #0002; color: var(--accent-text); }
 @keyframes voice-wave { from { transform: scaleY(.45); } to { transform: scaleY(1.1); } }
-@media (prefers-reduced-motion: reduce) { .floating-composer::after, .voice-wave i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .bottom-dock:has(> .floating-composer)::before, .voice-wave i { animation: none; } }
