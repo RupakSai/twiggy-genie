@@ -391,16 +391,30 @@ export function orderView(order: { id: string; placedAt: Date; cancelledAt: Date
   };
 }
 
+async function validConfirmation(tx: Prisma.TransactionClient, user: { id: string; cartRevision: number }, id: string) {
+  const confirmation = await tx.confirmation.findUnique({ where: { id: digest(id) } });
+  if (!confirmation || confirmation.userId !== user.id || confirmation.used || confirmation.expiresAt <= new Date()
+    || confirmation.revision !== user.cartRevision) {
+    throw new AppError('INVALID_CONFIRMATION', 'This review is unavailable for the signed-in account or has expired. Check the linked account and request a fresh preview.', 409);
+  }
+  return confirmation;
+}
+
+export async function readOrderReview(userId: string, args: unknown) {
+  const { confirmation_id } = contracts.place_order.schema.omit({ high_value_acknowledged: true }).parse(args);
+  return db.$transaction(async tx => {
+    const user = await lockUser(tx, userId);
+    const confirmation = await validConfirmation(tx, user, confirmation_id);
+    const snapshot = z.record(z.string(), z.unknown()).parse(confirmation.snapshot);
+    return { ...snapshot, confirmation_id, expires_at: confirmation.expiresAt.toISOString() };
+  });
+}
+
 async function place(userId: string, input: z.infer<typeof contracts.place_order.schema>, trustedRules: Rules) {
   return db.$transaction(async tx => {
     const user = await lockUser(tx, userId);
     if (user.email && !user.address) throw new AppError('DELIVERY_ADDRESS', 'Set a delivery address before placing your order.', 409);
-    const key = digest(input.confirmation_id);
-    const confirmation = await tx.confirmation.findUnique({ where: { id: key } });
-    if (!confirmation || confirmation.userId !== userId || confirmation.used || confirmation.expiresAt <= new Date()
-      || confirmation.revision !== user.cartRevision) {
-      throw new AppError('INVALID_CONFIRMATION', 'This confirmation is unavailable. Review a fresh order preview.', 409);
-    }
+    const confirmation = await validConfirmation(tx, user, input.confirmation_id);
     const rules = mergeRules(constraints.parse(z.object({ rules: z.unknown() }).parse(confirmation.snapshot).rules), mergeRules(storedRules(user), trustedRules));
     const snapshot = makeCart(user, await cartRows(tx, userId), rules);
     ensureCart(snapshot);
@@ -412,7 +426,7 @@ async function place(userId: string, input: z.infer<typeof contracts.place_order
       throw new AppError('HIGH_VALUE_ACK_REQUIRED', 'Confirm the additional acknowledgement for orders over ₹2,000.', 409);
     }
     const order = await tx.order.create({ data: { userId, snapshot, total: paise(snapshot.total), eta: snapshot.eta_minutes } });
-    await tx.confirmation.update({ where: { id: key }, data: { used: true } });
+    await tx.confirmation.update({ where: { id: confirmation.id }, data: { used: true } });
     await tx.cartItem.deleteMany({ where: { userId } });
     await tx.user.update({ where: { id: userId }, data: { cartRules: {}, cartRevision: { increment: 1 } } });
     return orderView(order);

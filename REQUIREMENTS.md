@@ -2,6 +2,18 @@
 
 Our source is the original “Twiggy Genie — Complete Development Instructions” brief, sections 1–23, and the supplied dataset README. IDs below refer to the numbered original sections. The release brief adds the R-series requirements. Status applies to the stated scope and evidence.
 
+| Assessment area | Evidence |
+| --- | --- |
+| M1 · Accounts and preferences | §§6–7 cover registration, sign-in, profiles, account ownership and the isolated evaluator. Personal MCP cart and preview results identify the linked account. |
+| M2 · Commerce and simulation | §8 covers discovery, menus, shared cart, checkout, order lifecycle and cancellation. Durable order links work independently of assistant chats. |
+| M3 · MCP | §§9–10 cover the eight tools and published evaluator contract. Personal connectors use a signed-in Twiggy checkout for placement. |
+| M4 · Genie | §§12–15 cover multi-turn recommendations, questions, cart edits, exact review and explicit approval. See release model evidence in the QA report. |
+| M5 · Guardrails | §§10–11 cover ownership, expiry, replay, dietary and allergen checks, budget and high-value approval. |
+| M6 · Evaluation | §17 covers the supplied dataset minimum of 25. The current deterministic run completed all 40, with 37 passes and zero constraint violations. The prior 40-intent Gemini run is reported separately. |
+| G1 · Streaming and tool trace | §15 and R4 cover incremental Gemini output and readable tool activity. |
+| G2 · Preference memory | R2 covers preferences inferred from delivered orders and reordering with current safety rules. |
+| G3 · Live order tracking | R3 covers authenticated status events in Genie and saved order tracking in the Orders page. |
+
 | ID | Requirement | Implementation and interface | Evidence | Status and remaining work |
 | --- | --- | --- | --- | --- |
 | 1.1 | Inspect existing workspace, dataset ZIP and extracted files. Preserve user files. | `twiggy_genie_v1/`, original ZIP, seed and README | Dataset equivalence audit and local file inspection | PASS |
@@ -60,7 +72,7 @@ Our source is the original “Twiggy Genie — Complete Development Instructions
 | R8 | Weather food suggestions, current observations, caching, explicit conditions and graceful fallback. | Open-Meteo integration, existing search filters and city-centre coordinates | Weather classification tests and live request | PASS for the non-commercial demo |
 | R9–R10 | Complete commerce and adversarial guardrail audit. | Shared commerce, schema, locks, official SDK and auth | Unit, HTTP and protocol checks | PASS for existing coverage |
 | R11.1 | Customer credential names, hash, expiration, last use, replacement, revocation, user scope. | `PersonalMcpToken`, Connected assistants | Credential and real SDK integration checks | PASS |
-| R11.2 | Claude custom web connector bearer configuration. | Connected assistants, canonical HTTPS origin | Claude documentation and real local SDK | PUBLIC HTTPS VERIFIED WITH MCP SDK — actual Claude account connection remains pending |
+| R11.2 | Claude custom web connector bearer configuration. | Connected assistants and first-party HTTPS origins | Actual Claude web connection and official SDK tests. See current customer approval and branding status in the QA report. | Bearer authentication verified. Claude's approval icon on the separate origin requires a fresh Claude check. |
 | R11.3 | Distinguish OAuth-only ChatGPT from direct bearer clients. | Connected assistants and README | Official documentation check | PASS for disclosure. OAuth not required by the original assessment |
 | R12 | Preserve approved theme and UX, representative licensed photos. | Existing components and new inline UI | Existing imagery audit and browser screenshots | PASS for approved visual scope |
 | R13 | Fresh final Gemini 40 and separate bonus evaluations, approved budget. | Evaluation script and reports | See QA report | PASS — 37/40 fresh Gemini, zero violations, 4/4 separate Gemini bonus probes and 37/40 deterministic MCP |

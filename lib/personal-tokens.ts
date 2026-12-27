@@ -38,8 +38,12 @@ export async function changePersonalToken(userId: string, input: z.infer<typeof 
   });
 }
 
-export function publicMcpUrl() {
-  const configured = URL.parse(process.env.APP_ORIGIN ?? '');
+export function publicMcpUrl(origin = process.env.APP_ORIGIN) {
+  const configured = URL.parse(origin ?? '');
   if (!configured || configured.protocol !== 'https:' || configured.username || configured.password) return null;
   return new URL('/mcp', configured.origin).href;
+}
+
+export function assistantMcpUrl() {
+  return publicMcpUrl(process.env.ASSISTANT_ORIGIN ?? '');
 }

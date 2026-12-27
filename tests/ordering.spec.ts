@@ -321,10 +321,10 @@ test('Genie history survives login and works in a separate browser context', asy
   } finally { await separate.close(); }
 });
 
-test('customer MCP token connects the web cart, checkout and orders and stops working after revocation', async ({ page, baseURL, isMobile }) => {
-  test.skip(isMobile, 'Customer transport is covered once');
+test('personal MCP preview requires the linked browser account and orders persist after checkout closes', async ({ page, browser, baseURL, isMobile }) => {
+  const email = `connector-${randomUUID()}@example.test`, password = 'local-test-password';
   expect((await page.request.post('/api/auth/register', {
-    data: { name: 'Connector Tester', email: `connector-${randomUUID()}@example.test`, password: 'local-test-password', city: 'Bengaluru' },
+    data: { name: 'Connector Tester', email, password, city: 'Bengaluru' },
   })).ok()).toBe(true);
   expect((await page.request.post('/api/location', { data: { city: 'Bengaluru', address: 'Connector demo address', lat: null, lng: null } })).ok()).toBe(true);
   await page.goto('/');
@@ -337,6 +337,7 @@ test('customer MCP token connects the web cart, checkout and orders and stops wo
   expect(bearer.length).toBe(43);
   const headers = { Authorization: 'Bearer ' + bearer };
   const client = new Client({ name: 'customer-integration-test', version: '1.0' });
+  const separate = await browser.newContext(isMobile ? { isMobile: true, hasTouch: true, viewport: { width: 393, height: 740 } } : {});
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', baseURL), { requestInit: { headers } }));
     const tools = (await client.listTools()).tools;
@@ -349,20 +350,57 @@ test('customer MCP token connects the web cart, checkout and orders and stops wo
     await call('add_to_cart', { dish_id: 'D0001' });
     expect((await page.request.post('/api/tools/view_cart', { data: {} }).then(response => response.json())).total).toBe(343);
     await page.request.post('/api/tools/add_to_cart', { data: { dish_id: 'D0001', quantity: 2, operation: 'set' } });
-    expect((await call('view_cart')).structuredContent).toMatchObject({ data: { total: 686 } });
-    const review = ((await call('preview_order')).structuredContent as { data: { confirmation_id: string } }).data;
-    const order = (await call('place_order', { confirmation_id: review.confirmation_id })).structuredContent;
-    expect(order).toMatchObject({ data: { status: 'PLACED' } });
+    expect((await call('view_cart')).structuredContent).toMatchObject({ data: { total: 686, account: { name: 'Connector Tester', email }, simulation: true } });
+    const review = ((await call('preview_order')).structuredContent as { data: { confirmation_id: string; checkout_url: string } }).data;
+    expect((await call('place_order', { confirmation_id: review.confirmation_id })).structuredContent)
+      .toMatchObject({ ok: false, error: { code: 'WEB_CHECKOUT_REQUIRED' } });
+    const checkout = { confirmation_id: review.confirmation_id };
+    expect((await separate.request.post(baseURL + '/api/checkout', { headers, data: checkout })).status()).toBe(401);
+    const tab = await separate.newPage();
+    await tab.goto(review.checkout_url);
+    await expect(tab.getByRole('button', { name: 'Sign in to Twiggy' })).toBeVisible();
+    expect((await tab.request.post('/api/auth/register', { data: {
+      name: 'Other user', email: `other-${randomUUID()}@example.test`, password, city: 'Bengaluru',
+    } })).ok()).toBe(true);
+    expect((await tab.request.post('/api/checkout/review', { data: checkout })).status()).toBe(409);
+    expect((await tab.request.post('/api/checkout', { data: checkout })).status()).toBe(409);
+    await tab.request.post('/api/auth/logout', { data: {} });
+    await tab.reload();
+    await tab.getByRole('button', { name: 'Sign in to Twiggy' }).click();
+    const form = tab.getByRole('dialog', { name: 'Sign in' });
+    await form.getByLabel('Email').fill(email);
+    await form.getByLabel('Password').fill(password);
+    await form.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(tab.locator('.preview')).toContainText(email);
+    await expect(tab.locator('.preview')).toContainText('₹686');
+    await tab.getByRole('button', { name: 'Place order' }).click();
+    await expect(tab.locator('.tracking')).toContainText('Order placed');
+    await tab.close();
     expect((await page.request.get('/api/orders').then(response => response.json())).orders[0]).toMatchObject({ status: 'PLACED' });
-    expect((await call('track_order')).structuredContent).toMatchObject({ data: { status: 'PLACED' } });
-    expect((await call('place_order', { confirmation_id: review.confirmation_id })).isError).toBe(true);
-    expect((await call('cancel_order')).structuredContent).toMatchObject({ data: { status: 'CANCELLED' } });
+    const tracking = (await call('track_order')).structuredContent as { data: { order_id: string; tracking_url: string } };
+    expect(tracking).toMatchObject({ data: { status: 'PLACED', account: { email }, simulation: true } });
+    expect((await page.request.post('/api/checkout', { data: checkout })).status()).toBe(409);
+    const events = baseURL + '/api/order-status/' + tracking.data.order_id + '/events';
+    expect((await fetch(events, { headers })).status).toBe(401);
+    const cookies = await separate.cookies();
+    const stream = await fetch(events, { headers: { Cookie: cookies.map(cookie => cookie.name + '=' + cookie.value).join('; ') },
+      signal: AbortSignal.timeout(18_000) });
+    expect(stream.headers.get('content-type')).toContain('text/event-stream');
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      expect((await reader.read()).value).toContain('"status":"PLACED"');
+      expect((await call('cancel_order')).structuredContent).toMatchObject({ data: { status: 'CANCELLED' } });
+      expect((await reader.read()).value).toContain('"status":"CANCELLED"');
+    } finally { await reader.cancel(); }
+    const reopened = await separate.newPage();
+    await reopened.goto(tracking.data.tracking_url);
+    await expect(reopened.locator('.tracking')).toContainText('Cancelled');
     expect((await page.request.get('/api/orders').then(response => response.json())).orders[0]).toMatchObject({ status: 'CANCELLED' });
     await dialog.getByRole('button', { name: 'Revoke QA Inspector' }).click();
     await dialog.getByRole('button', { name: 'Confirm revoke' }).click();
     await expect(dialog.getByText('Access token revoked.')).toBeVisible();
     expect((await page.request.post('/mcp', { headers, data: {} })).status()).toBe(401);
-  } finally { await client.close(); }
+  } finally { await client.close(); await separate.close(); }
 });
 
 test('voice transcript stays editable and permission errors stay in the composer', async ({ page }) => {

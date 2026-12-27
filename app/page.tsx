@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { ArrowLeft, ArrowRight, LoaderCircle, ChevronDown, ChevronRight, Clock3, Compass, CookingPot, Leaf, ListOrdered, LocateFixed, MapPin, Minus, PanelLeft, Plus, Search, ShoppingBag, SlidersHorizontal, Star, X } from 'lucide-react';
 import Image from 'next/image';
 import { flushSync } from 'react-dom';
-import { CartPanel, OrdersPanel, type Cart, type Preview, type Order, type Listed } from './order-ui';
+import { CartPanel, OrderReview, OrdersPanel, type Cart, type Preview, type Order, type Listed } from './order-ui';
 import { AddressBook, type AddressAction } from './address-book';
 import { LocationForm, type Geocoder } from './location-form';
 import { indiaTimestamp, nextOpening } from '@/lib/india-time';
@@ -100,6 +100,8 @@ function menuFamilies(dishes: Dish[]) {
 
 function locationView() {
   const hash = window.location.hash.slice(1);
+  if (/^order-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(hash)
+    || /^review-[A-Za-z0-9_-]{43}$/.test(hash)) return { panel: 'orders', menuId: null, orderLink: hash } as const;
   if (hash === 'genie' || hash === 'orders') return { panel: hash, menuId: null } as const;
   return { panel: 'browse', menuId: /^menu-R\d{3}$/.test(hash) ? hash.slice(5) : null } as const;
 }
@@ -128,6 +130,9 @@ export default function Home() {
   const [registering, setRegistering] = useState(false);
   const [cart, setCart] = useState<Cart | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [orderLink, setOrderLink] = useState<string>();
+  const [linkedReview, setLinkedReview] = useState<Preview | null>(null);
+  const [linkedAck, setLinkedAck] = useState(false);
   const [ack, setAck] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -374,6 +379,7 @@ export default function Home() {
       restoreScroll.current = true;
       setPanel(view.panel);
       setMenuId(view.menuId);
+      setOrderLink(view.orderLink);
     }
     const frame = requestAnimationFrame(readLocation);
     window.addEventListener('popstate', readLocation);
@@ -420,20 +426,35 @@ export default function Home() {
   useEffect(() => {
     if (!profile || panel !== 'orders') return;
     const controller = new AbortController();
-    void api<{ orders: Listed[]; hasMore: boolean }>('orders', undefined, controller.signal).then(result => {
-      if (!controller.signal.aborted) { setOrders(result.orders); setMoreOrders(result.hasMore); }
-    }).catch(error => { if (!controller.signal.aborted) setFailure(errorMessage(error)); });
+    const { signal } = controller;
+    void (async () => {
+      const history = await api<{ orders: Listed[]; hasMore: boolean }>('orders', undefined, signal);
+      if (signal.aborted) return;
+      setOrders(history.orders); setMoreOrders(history.hasMore);
+      if (orderLink?.startsWith('review-')) {
+        const review = await api<Preview>('checkout/review', { confirmation_id: orderLink.slice(7) }, signal);
+        if (!signal.aborted) setLinkedReview(review);
+        return;
+      }
+      const id = orderLink?.slice(6) ?? history.orders[0]?.id;
+      if (id) {
+        const tracked = await api<Order>('order-status/' + id, undefined, signal);
+        if (!signal.aborted) setOrder(tracked);
+      }
+    })().catch(error => { if (!signal.aborted) setFailure(errorMessage(error)); });
     return () => controller.abort();
-  }, [profile, panel]);
+  }, [profile, panel, orderLink]);
 
-  const trackedId = order?.order_id;
+  const trackedId = panel === 'orders' && !orderLink?.startsWith('review-') ? order?.order_id : undefined;
   const trackedStatus = order?.status;
   useEffect(() => {
     if (!profile || !trackedId || trackedStatus === 'CANCELLED' || trackedStatus === 'DELIVERED') return;
+    const controller = new AbortController();
     const timer = window.setInterval(() => {
-      void tool<Order>('track_order', { order_id: trackedId }).then(setOrder).catch(() => undefined);
+      void api<Order>('order-status/' + trackedId, undefined, controller.signal)
+        .then(latest => { if (!controller.signal.aborted) setOrder(latest); }).catch(() => undefined);
     }, 12_000);
-    return () => window.clearInterval(timer);
+    return () => { controller.abort(); window.clearInterval(timer); };
   }, [profile, trackedId, trackedStatus]);
 
   function openDialog(next: typeof dialog) {
@@ -475,6 +496,8 @@ export default function Home() {
       restoreScroll.current = true;
       setMenuId(nextMenu);
       setPanel(next);
+      setOrderLink(undefined);
+      setLinkedReview(null); setLinkedAck(false);
     };
     if (next !== panel && (next === 'genie' || panel === 'genie') && document.startViewTransition
       && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -500,8 +523,8 @@ export default function Home() {
       setNeedsAuthForDraft(false);
       if (account) dismissWelcome();
       setLocationAction(undefined);
-      if (account && guestDraft.current) move('genie');
-      openDialog(account && !account.address ? 'location' : null);
+      if (account && guestDraft.current && panel !== 'orders') move('genie');
+      openDialog(account && !account.address && panel !== 'orders' ? 'location' : null);
     });
   }
 
@@ -578,6 +601,20 @@ export default function Home() {
       await refreshCart();
       setOrders((await api<{ orders: Listed[] }>('orders')).orders);
     });
+  }
+
+  async function placeLinkedReview() {
+    if (!linkedReview) return;
+    await perform(async () => {
+      const placed = await api<Order>('checkout', { confirmation_id: linkedReview.confirmation_id, high_value_acknowledged: linkedAck });
+      setOrder(placed);
+      setLinkedReview(null); setLinkedAck(false);
+      replaceCart(null);
+      const hash = 'order-' + placed.order_id;
+      window.history.replaceState(null, '', '#' + hash);
+      setOrderLink(hash);
+      await refreshCart();
+    }, 'page');
   }
 
   async function sendChat(value: string, retry?: Retry, openOrdersAfterPlace = false) {
@@ -930,14 +967,22 @@ export default function Home() {
             </>}
           </>}
         </section>}
-        {panel === 'orders' && <OrdersPanel order={order} orders={orders} signedIn={!!profile} locked={locked}
+        {panel === 'orders' && <OrdersPanel order={orderLink?.startsWith('review-') ? null : order} orders={orders} account={profile?.email ?? profile?.name} locked={locked} onSignIn={() => openDialog('auth')}
           onCancel={() => openDialog('cancel')} onMore={moreOrders ? () => void perform(async () => {
             const result = await api<{ orders: Listed[]; hasMore: boolean }>('orders?offset=' + orders.length);
             setOrders(current => [...current, ...result.orders.filter(entry => !current.some(existing => existing.id === entry.id))]);
             setMoreOrders(result.hasMore);
           }, 'page') : undefined} onTrack={id => void perform(async () => {
-            setOrder(await tool('track_order', { order_id: id })); content.current?.scrollTo({ top: 0 });
-          }, 'page')} />}
+            const tracked = await api<Order>('order-status/' + id);
+            setOrder(tracked); setLinkedReview(null); setLinkedAck(false);
+            const hash = 'order-' + id;
+            window.history.pushState(null, '', '#' + hash);
+            setOrderLink(hash); content.current?.scrollTo({ top: 0 });
+          }, 'page')}>
+          {profile && linkedReview && orderLink === 'review-' + linkedReview.confirmation_id && <OrderReview
+            preview={linkedReview} locked={locked} ack={linkedAck} account={profile.email}
+            onAck={setLinkedAck} onPlace={() => void placeLinkedReview()} onBack={() => selectPanel('orders')} />}
+        </OrdersPanel>}
         {panel !== 'genie' && (failure || notice) && <p className={'panel-feedback feedback ' + (failure ? 'error' : '')} role={failure ? 'alert' : 'status'}>{failure || notice}</p>}
       </main>
 
@@ -1004,7 +1049,8 @@ export default function Home() {
           <button className="primary full" disabled={saving}>{saving ? 'Please wait…' : registering ? 'Create account' : 'Sign in'} <ArrowRight size={16} /></button>
         </form><button className="text-button auth-switch" disabled={saving} onClick={() => { setRegistering(!registering); dialogGeneration.current++; setDialogError(''); }}>{registering ? 'Already have an account? Sign in' : 'New to Twiggy? Create an account'}</button>
       </>}
-      {dialogView === 'assistants' && dialog === 'assistants' && profile && <ConnectedAssistants load={assistants} change={changeAssistant} />}
+      {dialogView === 'assistants' && dialog === 'assistants' && profile && <ConnectedAssistants account={profile.email ?? profile.name}
+        load={assistants} change={changeAssistant} onOrders={() => { openDialog(null); selectPanel('orders'); }} />}
       {dialogView === 'profile' && profile && <><h2>Account preferences</h2><p className="subtitle">Dietary preferences apply to Discover, Genie and MCP.</p>
         <form onSubmit={event => void saveProfile(event)}>
           <label>Name<input name="name" required defaultValue={profile.name} maxLength={80} /></label>
