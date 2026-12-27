@@ -158,6 +158,8 @@ The release agent passed **37/40** in the fresh Gemini run at 20:00 IST and **37
 
 ## Deployment
 
+The dedicated public review instance is [Twiggy Genie](https://twiggy-genie-assessment.vercel.app). Submit its [Streamable HTTP endpoint](https://twiggy-genie-assessment.vercel.app/mcp) and use the evaluator token endpoint on the same origin.
+
 1. Use a clean Git checkout. Keep the supplied catalog, ZIP, per-intent evaluation artifacts and credentials outside Git and Vercel uploads. The organizer approved seeding the private assessment PostgreSQL database. Download access and public redistribution are outside that permission.
 2. Provision managed PostgreSQL near the Vercel function region. Use a dedicated database for the assessment deployment. In a secure local shell, point `DATABASE_URL` at the direct database connection for migration and seeding. If the dataset cannot travel with the repository, keep an authorized local copy at `twiggy_genie_v1/` for this seeding step. [Prisma v6 database connections](https://www.prisma.io/docs/orm/v6/prisma-client/setup-and-configuration/databases-connections)
 

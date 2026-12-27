@@ -5,7 +5,11 @@
 - History requests now read account orders directly. A seeded PostgreSQL regression verifies account scope, selection of the second order, restaurant-specific reopening, an empty cart on a closed restaurant and a fresh preview when open.
 - Genie shares one compact assistant footer for playback and tool details. Native recognition shows an inline waveform and edits the same composer draft. The user confirmed a physical microphone test in Chrome on port 3000. Automated desktop and mobile tests separately inject recognition results and permission errors.
 - Seeded the isolated free-tier Neon assessment database using five migrations and the privately supplied catalog. A direct PostgreSQL query verified 120 restaurants and 3,000 dishes. The public source excludes the ZIP, catalog and raw evaluation reports.
-- New Gemini retest passed 11/11 with 11 live provider completions, zero violations, mean latency 3.4 seconds and an estimated cost of $0.02259. A separate final-code deterministic MCP run passed 37/40 with zero violations. The three catalog gaps are documented below. The fresh 40-intent Gemini result below belongs to the preceding release build.
+- New Gemini retest passed 11/11 with 11 live provider completions, zero violations, mean latency 3.4 seconds and an estimated cost of $0.02259. A separate final-code deterministic MCP run passed 37/40 with zero violations. The three catalog gaps are documented below. The fresh 40-intent Gemini result below belongs to the preceding release build. Four separate live bonus probes passed, covering mixed-language diet, budget, allergens, spice, ETA and streamed follow-up. These probes used an estimated $0.00598.
+
+Headed Chrome passed sign-in, live OpenCage forward and reverse lookup, saved addresses, vegetarian modes, navigation, chat persistence, shared cart, checkout, cancellation and reduced-motion mobile layout. Deterministic scenarios passed four-person mixed-diet group planning, peanut exclusion, Jain per-person budgets, high-value acknowledgment, Hinglish quantity edits, tracking and cancellation. The official SDK verified all eight tools with both local credential scopes, shared cart and orders, expiry, revocation and single-use confirmation.
+
+The public assessment URL is [Twiggy Genie](https://twiggy-genie-assessment.vercel.app). The public evaluator accepted the original header-free profile request and the MCP endpoint rejected anonymous use.
 
 ## Release verification
 
