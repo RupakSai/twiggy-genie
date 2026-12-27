@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, LoaderCircle, ChevronDown, ChevronRight, Clock3, Compass, CookingPot, Leaf, ListOrdered, MapPin, Minus, PanelLeft, Plus, Search, ShoppingBag, SlidersHorizontal, Star, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, LoaderCircle, ChevronDown, ChevronRight, Clock3, Compass, CookingPot, Leaf, ListOrdered, LocateFixed, MapPin, Minus, PanelLeft, Plus, Search, ShoppingBag, SlidersHorizontal, Star, X } from 'lucide-react';
 import Image from 'next/image';
 import { flushSync } from 'react-dom';
 import { CartPanel, OrdersPanel, type Cart, type Preview, type Order, type Listed } from './order-ui';
 import { AddressBook, type AddressAction } from './address-book';
+import { LocationForm, type Geocoder } from './location-form';
 import { indiaTimestamp, nextOpening } from '@/lib/india-time';
 import type { HistoryOrder } from '@/lib/order-history';
 import { voiceLanguage, voiceLanguageKey } from './voice-input';
@@ -15,7 +16,7 @@ import { ConversationHistory, type Thread, type ThreadPage } from './conversatio
 import { ConnectedAssistants, type AssistantSettings, type TokenAction } from './connected-assistants';
 import { GenieActivity, type Trace } from './genie-activity';
 import { cuisinePhotos, dishPhoto, dishDiets, FoodPhoto, money, restaurantArtwork, type Dish } from './food';
-import { allergens, cities, cuisines, diets, type ToolName, type Rules, type SavedAddress } from '@/lib/contracts';
+import { allergens, cities, cuisines, diets, savedAddressInput, type ToolName, type Rules, type SavedAddress, type SavedAddressInput } from '@/lib/contracts';
 
 type Profile = {
   id: string; name: string; city: string; address: string; email: string | null; activeAddressId: string | null; diet: string; allergens: string[];
@@ -33,6 +34,9 @@ function restoredMessages(thread: StoredThread): Message[] {
     text: item.status === 'pending' ? 'This reply is still running or was interrupted. Check your cart before sending the command again.' : item.text,
     traces: item.activity ?? undefined, historical: true }));
 }
+const welcomeKey = 'twiggy-welcome-seen';
+const guestLocationKey = 'twiggy-guest-location';
+const draftKey = 'twiggy-guest-draft';
 const threadStorageKey = (userId: string) => `twiggy-active-chat-${userId}`;
 type Panel = 'genie' | 'browse' | 'orders';
 type ToolEvent = { type: 'conversation'; conversation: Thread } | { type: 'tool'; trace: Trace } | { type: 'text'; text: string; live?: boolean } | { type: 'error'; message: string } | { type: 'done' | 'usage' };
@@ -56,7 +60,7 @@ async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promi
     body: body === undefined ? undefined : JSON.stringify(body), signal, cache: 'no-store',
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error?.message ?? 'Try again in a moment.');
+  if (!response.ok) throw Object.assign(new Error(data.error?.message ?? 'Try again in a moment.'), { status: response.status });
   return data as T;
 }
 
@@ -103,6 +107,10 @@ function locationView() {
 export default function Home() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [welcome, setWelcome] = useState(false);
+  const [guestLocation, setGuestLocation] = useState<SavedAddressInput>();
+  const [locationAction, setLocationAction] = useState<'locate' | 'manual'>();
+  const [needsAuthForDraft, setNeedsAuthForDraft] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -137,7 +145,7 @@ export default function Home() {
   const [fast, setFast] = useState(false);
   const [topRated, setTopRated] = useState(false);
   const [discovery, setDiscovery] = useState<Discovery | null>(null);
-  const [geocoding, setGeocoding] = useState<'opencage' | 'private-nominatim' | null>(null);
+  const [geocoding, setGeocoding] = useState<Geocoder>(null);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState('');
@@ -193,7 +201,12 @@ export default function Home() {
   const assistants = useCallback((signal?: AbortSignal) => api<AssistantSettings>('assistants', undefined, signal), []);
   const changeAssistant = useCallback((action: TokenAction) => api<{ token?: string }>('assistants', action), []);
 
-  const loadSession = useCallback(async () => {
+  function dismissWelcome() {
+    setWelcome(false);
+    try { localStorage.setItem(welcomeKey, 'yes'); } catch { /* Storage is optional. */ }
+  }
+
+  const loadSession = useCallback(async (firstLoad = false) => {
     try {
       const result = await api<{ profile: Profile; geocoding: typeof geocoding }>('profile');
       setProfile(result.profile); setGeocoding(result.geocoding);
@@ -212,7 +225,12 @@ export default function Home() {
       } catch { /* History can be reopened independently from an authenticated session. */ }
       await refreshCart();
       return result.profile;
-    } catch { /* An anonymous visitor can view the welcome screen. */ }
+    } catch (error) {
+      if (firstLoad && error instanceof Error && 'status' in error && error.status === 401) {
+        try { setWelcome(!localStorage.getItem(welcomeKey)); } catch { setWelcome(true); }
+        void api<{ geocoding: Geocoder }>('guest/config').then(result => setGeocoding(result.geocoding)).catch(() => {});
+      }
+    }
     finally { setLoading(false); }
   }, [listThreads, refreshCart]);
 
@@ -269,7 +287,15 @@ export default function Home() {
   }, [historyOpen, mobileHistory, panel]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void loadSession(), 0);
+    const timer = window.setTimeout(() => {
+      try {
+        const parsed = savedAddressInput.safeParse(JSON.parse(sessionStorage.getItem(guestLocationKey) ?? 'null'));
+        if (parsed.success) setGuestLocation(parsed.data);
+        const draft = sessionStorage.getItem(draftKey)?.slice(0, 1200);
+        if (draft) { setMessage(draft); guestDraft.current = draft; }
+      } catch { /* Storage is optional. */ }
+      void loadSession(true);
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [loadSession]);
   useEffect(() => {
@@ -311,20 +337,29 @@ export default function Home() {
     observer.observe(node);
     return () => { observer.disconnect(); parent?.style.removeProperty('--dock-height'); };
   }, [panel]);
+  const location = profile?.address ? profile : !profile && guestLocation ? {
+    city: guestLocation.city, address: guestLocation.street, lat: guestLocation.lat ?? null, lng: guestLocation.lng ?? null,
+  } : null;
+  const canBrowse = !!location;
   useEffect(() => {
-    if (!profile) return;
+    if (profile ? !profile.address : !guestLocation) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setCatalogLoading(true); setCatalogError('');
-      void tool<{ restaurants: Restaurant[]; discovery: Discovery }>('search_restaurants', {
+      const filters = {
         ...(query.trim() && { term: query.trim() }), ...(cuisine && { cuisine }), ...(filterDiet && { diet: filterDiet }),
         ...(price && { max_price: Number(price) }), ...(fast && { max_eta: 30 }), ...(topRated && { min_rating: 4 }), sort, open_only: openOnly, limit: 25,
-      }, controller.signal).then(result => { if (!controller.signal.aborted) { setRestaurants(result.restaurants); setDiscovery(result.discovery); } })
+      };
+      type Results = { restaurants: Restaurant[]; discovery: Discovery };
+      const results = guestLocation && !profile
+        ? api<Results>('guest/search', { location: { city: guestLocation.city, lat: guestLocation.lat ?? null, lng: guestLocation.lng ?? null }, filters }, controller.signal)
+        : tool<Results>('search_restaurants', filters, controller.signal);
+      void results.then(result => { if (!controller.signal.aborted) { setRestaurants(result.restaurants); setDiscovery(result.discovery); } })
         .catch(error => { if (!controller.signal.aborted) setCatalogError(errorMessage(error)); })
         .finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
     }, 180);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [profile, query, cuisine, filterDiet, price, sort, openOnly, fast, topRated]);
+  }, [profile, guestLocation, query, cuisine, filterDiet, price, sort, openOnly, fast, topRated]);
   useEffect(() => {
     if (!profile) return;
     const onFocus = () => { void refreshCart().catch(() => undefined); };
@@ -362,14 +397,17 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!profile || !menuId) return;
+    if ((profile ? !profile.address : !guestLocation) || !menuId) return;
     const controller = new AbortController();
-    void tool<{ restaurant: Restaurant; dishes: Dish[] }>('get_menu', {
-      restaurant_id: menuId, include_unavailable: true, ...(filterDiet && { diet: filterDiet }),
-    }, controller.signal).then(result => { if (!controller.signal.aborted) setMenu(result); })
+    const filters = { restaurant_id: menuId, include_unavailable: true, ...(filterDiet && { diet: filterDiet }) };
+    type Menu = { restaurant: Restaurant; dishes: Dish[] };
+    const results = guestLocation && !profile
+      ? api<Menu>('guest/menu', { location: { city: guestLocation.city, lat: guestLocation.lat ?? null, lng: guestLocation.lng ?? null }, filters }, controller.signal)
+      : tool<Menu>('get_menu', filters, controller.signal);
+    void results.then(result => { if (!controller.signal.aborted) setMenu(result); })
       .catch(error => { if (!controller.signal.aborted) setFailure(errorMessage(error)); });
     return () => controller.abort();
-  }, [profile, menuId, filterDiet]);
+  }, [profile, guestLocation, menuId, filterDiet]);
 
   useLayoutEffect(() => {
     if (panel === 'genie' || (menuId && menu?.restaurant.id !== menuId)) return;
@@ -401,6 +439,7 @@ export default function Home() {
   function openDialog(next: typeof dialog) {
     dialogGeneration.current++;
     setDialogError('');
+    if (next && welcome) dismissWelcome();
     if (next === 'auth') setRegistering(false);
     if (next === 'location') setLocationVersion(value => value + 1);
     if (next) setDialogView(next);
@@ -458,10 +497,10 @@ export default function Home() {
     await perform(async () => {
       await api('auth/' + (registering ? 'register' : 'login'), data);
       const account = await loadSession();
-      if (account && guestDraft.current) {
-        move('genie');
-        guestDraft.current = '';
-      }
+      setNeedsAuthForDraft(false);
+      if (account) dismissWelcome();
+      setLocationAction(undefined);
+      if (account && guestDraft.current) move('genie');
       openDialog(account && !account.address ? 'location' : null);
     });
   }
@@ -490,7 +529,7 @@ export default function Home() {
       || previous.address !== next.address || previous.lat !== next.lat || previous.lng !== next.lng);
     if (switched) {
       setCatalogLoading(true); setDiscovery(null); setProfile(next); setMenu(null); setPreview(null); setAck(false);
-      openDialog(null); selectPanel('browse');
+      openDialog(null); selectPanel(guestDraft.current && panel === 'genie' ? 'genie' : 'browse');
       try {
         const updated = await refreshCart();
         if (updated?.problems.length) setNotice('Your cart was kept. Open it to review delivery for this address.');
@@ -500,7 +539,7 @@ export default function Home() {
   }
 
   function showMenu(id: string) {
-    if (!profile) { openDialog('auth'); return; }
+    if (!canBrowse) { showLocation(); return; }
     if (menu?.restaurant.id !== id) {
       setCategory('All dishes'); setMenuQuery(''); setVariants({}); menuScroll.current = 0;
     }
@@ -544,7 +583,22 @@ export default function Home() {
   async function sendChat(value: string, retry?: Retry, openOrdersAfterPlace = false) {
     const text = value.trim();
     if (!text || chatRequest.current || busy || saving || historyLoading) return;
-    if (!profile) { guestDraft.current = text; openDialog('auth'); return; }
+    if (!profile) {
+      guestDraft.current = text;
+      setMessage(text);
+      try { sessionStorage.setItem(draftKey, text); } catch { /* Storage is optional. */ }
+      if (guestLocation) {
+        setNeedsAuthForDraft(true);
+        openDialog('auth');
+      } else {
+        selectPanel('browse');
+        showLocation('manual');
+      }
+      return;
+    }
+    if (guestDraft.current && !profile.address) { showLocation('manual'); return; }
+    guestDraft.current = '';
+    try { sessionStorage.removeItem(draftKey); } catch { /* Storage is optional. */ }
     chatRequest.current = true;
     followingChat.current = true;
     move('genie'); setMessage(''); setFailure(''); setNotice(''); setDialogError(''); setBusy(true);
@@ -644,7 +698,19 @@ export default function Home() {
   const nav = (value: Panel) => ({ className: panel === value ? 'active' : '', 'aria-current': panel === value ? 'page' as const : undefined, onClick: () => selectPanel(value) });
   const availability = (restaurant: Restaurant) => restaurant.open ? 'Open now'
     : restaurant.next_open_ist ? 'Closed · Opens ' + nextOpening(restaurant.next_open_ist) : 'Unavailable';
-  const showLocation = () => openDialog(profile ? 'location' : 'auth');
+  function showLocation(action?: 'locate' | 'manual') {
+    setLocationAction(action);
+    openDialog('location');
+  }
+  async function selectGuestLocation(input: SavedAddressInput) {
+    setGuestLocation(input);
+    setCatalogLoading(true); setDiscovery(null); setRestaurants([]); setMenu(null);
+    try { sessionStorage.setItem(guestLocationKey, JSON.stringify(input)); } catch { /* Storage is optional. */ }
+    if (guestDraft.current) {
+      setNeedsAuthForDraft(true);
+      openDialog('auth');
+    } else openDialog(null);
+  }
   function resetFilters() {
     setQuery(''); setCuisine(''); setPrice(''); setFilterDiet(''); setFast(false); setTopRated(false); setOpenOnly(false); setSort('recommended');
   }
@@ -653,7 +719,7 @@ export default function Home() {
   return <div className="shell" data-theme={green ? 'green' : 'red'}>
     <header className="topbar">
       <button className="brand" onClick={() => selectPanel('browse')} aria-label="Twiggy home"><span className="brand-mark"><Mark /></span><span>twiggy<span className="brand-dot">.</span></span></button>
-      <button className="delivery" aria-label={profile?.address ? `Deliver to ${profile.city}, ${profile.address}` : profile ? `Deliver to ${profile.city}` : 'Set delivery location'} onClick={showLocation}><MapPin size={19} /><span><small>Deliver to</small><strong>{profile?.address?.split(',')[0] || profile?.city || 'Set location'}</strong></span><ChevronDown size={14} /></button>
+      <button className="delivery" aria-label={location?.address ? `Deliver to ${location.city}, ${location.address}` : 'Set delivery location'} onClick={() => showLocation()}><MapPin size={19} /><span><small>Deliver to</small><strong>{location?.address.split(',')[0] || profile?.city || 'Set location'}</strong></span><ChevronDown size={14} /></button>
       <nav aria-label="Main navigation">
         <button {...nav('browse')}><Compass size={17} /> Discover</button>
         <button {...nav('genie')}><CookingPot size={17} /> Genie</button>
@@ -792,12 +858,22 @@ export default function Home() {
             <section className="discovery-hero">
               <div className="hero-copy">
                 <h1>Good food.<br />Close by.</h1>
-                <p>{profile ? `Explore menus that deliver in ${profile.city}.` : 'Find local menus and dishes that fit what you’re craving.'}</p>
-                {!profile?.address && <div className="hero-actions"><button className="primary" onClick={showLocation}>Set delivery address <ArrowRight size={17} /></button></div>}
+                <p>{location ? `Explore menus that deliver in ${location.city}.` : 'Find local menus and dishes that fit what you’re craving.'}</p>
               </div>
               <div className="hero-photo"><Image src={vegetarianImagery ? "/food/veg-biryani.webp" : "/discovery-table.webp"} alt="" fill sizes="(max-width: 640px) 70vw, 55vw" preload /></div>
             </section>
-            {profile && <>
+            {!canBrowse && <section className="location-onboarding" aria-labelledby="location-onboarding-title">
+              <span className="location-onboarding-icon"><MapPin size={32} aria-hidden="true" /></span>
+              <div><h2 id="location-onboarding-title">Good food is closer than you think.</h2>
+                <p>Set your delivery location to see nearby restaurants and menus.</p>
+                <div className="onboarding-actions">
+                  <button className="primary" onClick={() => showLocation('locate')}><LocateFixed size={17} /> Use my current location</button>
+                  <button className="secondary" onClick={() => showLocation('manual')}>Enter address manually</button>
+                </div>
+                <p className="location-cities">Available in {cities.join(', ')}.</p>
+              </div>
+            </section>}
+            {location && <>
               <section className="category-section" aria-labelledby="category-title">
                 <div className="section-heading"><h2 id="category-title">Explore by cuisine</h2>{cuisine && <button className="text-button" onClick={() => { setCatalogLoading(true); setCuisine(''); }}>All cuisines</button>}</div>
                 <div className="category-row" aria-label="Cuisines">
@@ -806,7 +882,7 @@ export default function Home() {
                   </button>)}
                 </div>
               </section>
-              <div className="browse-heading"><div><h2>{query ? 'Search results' : 'Nearby restaurants'}</h2><p>{profile.lat === null || profile.lng === null ? `Near ${profile.city} city centre · estimated distance` : profile.address ? `Delivering near ${profile.address.split(',')[0]} · straight-line distances` : profile.city}</p></div></div>
+              <div className="browse-heading"><div><h2>{query ? 'Search results' : 'Nearby restaurants'}</h2><p>{location.lat === null || location.lng === null ? `Near ${location.city} city centre · estimated distance` : `Delivering near ${location.address.split(',')[0]} · straight-line distances`}</p></div></div>
               <div className="filters">
                 <label className="search"><Search size={18} /><input aria-label="Search restaurants or dishes" placeholder="Search restaurants or dishes" value={query} onChange={event => { setCatalogLoading(true); setQuery(event.target.value); }} maxLength={100} /></label>
                 <button className="filter-pill advanced-trigger" onClick={() => openDialog('filters')}><SlidersHorizontal size={17} /> Filters{[price,filterDiet,sort !== 'recommended'].filter(Boolean).length > 0 && <b>{[price,filterDiet,sort !== 'recommended'].filter(Boolean).length}</b>}</button>
@@ -847,8 +923,8 @@ export default function Home() {
               )}
               {!catalogLoading && !catalogError && !restaurants.some(item => item.enabled) && <div className="catalog-empty">
                 <h3>{discovery?.reason === 'pure_vegetarian' ? 'No pure vegetarian menus nearby' : discovery?.reason === 'outside_service_area' ? 'No restaurants in range' : discovery?.reason === 'matching_restaurants_closed' ? 'Matching restaurants are closed' : 'No matches for these filters'}</h3>
-                <p>{discovery?.next_matching_open_ist ? 'Matching menus reopen ' + nextOpening(discovery.next_matching_open_ist) + '.' : profile.vegMode === 'restaurants' ? 'These menus are mixed. You can still browse eligible vegetarian dishes.' : 'Try another dish or adjust your filters.'}</p>
-                {profile.vegMode === 'restaurants' ? <button className="primary" onClick={() => openDialog('vegetarian')}>Change vegetarian mode</button> : <button className="secondary" onClick={resetFilters}>Clear filters</button>}
+                <p>{discovery?.next_matching_open_ist ? 'Matching menus reopen ' + nextOpening(discovery.next_matching_open_ist) + '.' : profile?.vegMode === 'restaurants' ? 'These menus are mixed. You can still browse eligible vegetarian dishes.' : discovery?.reason === 'outside_service_area' ? 'Try another delivery location to see serviceable restaurants.' : 'Try another dish or adjust your filters.'}</p>
+                {profile?.vegMode === 'restaurants' ? <button className="primary" onClick={() => openDialog('vegetarian')}>Change vegetarian mode</button> : discovery?.reason === 'outside_service_area' ? <button className="secondary" onClick={() => showLocation('manual')}>Change location</button> : <button className="secondary" onClick={resetFilters}>Clear filters</button>}
               </div>}
               <p className="photo-note">Food images are representative. Prices start at the lowest matching dish price. <a href="/food/SOURCES.md">Photo credits</a></p>
             </>}
@@ -874,6 +950,17 @@ export default function Home() {
       {panel !== 'orders' && <GenieComposer value={message} onChange={setMessage} onSend={() => void sendChat(message)} input={chatInput}
         locked={locked} busy={busy} floating={panel === 'browse'} diet={profile?.diet === 'jain' ? 'jain' : vegetarianImagery ? 'veg' : undefined} />}
     </div>}
+    {!loading && !profile && welcome && !dialog && <dialog open className="welcome-dialog" aria-labelledby="welcome-title" onKeyDown={event => { if (event.key === 'Escape') dismissWelcome(); }}>
+      <button className="close-button" aria-label="Close welcome" onClick={dismissWelcome}><X size={20} /></button>
+      <span className="brand-mark"><Mark /></span>
+      <h2 id="welcome-title">Welcome to Twiggy</h2>
+      <p className="subtitle">Discover nearby restaurants or ask Genie to help you choose.</p>
+      <div className="onboarding-actions">
+        <button className="primary" onClick={() => { openDialog('auth'); setRegistering(true); }}>Create an account</button>
+        <button className="secondary" onClick={() => openDialog('auth')}>Sign in</button>
+        <button className="text-button" onClick={dismissWelcome}>Continue as a guest</button>
+      </div>
+    </dialog>}
     <dialog ref={modal} inert={!dialog} className={'modal ' + (dialogView === 'cart' ? 'cart-modal' : dialogView === 'filters' ? 'filter-modal' : '')} onClose={event => { if (!event.currentTarget.open && dialog) openDialog(null); }} aria-label={dialogView === 'cart' ? 'Your cart' : dialogView === 'profile' ? 'Account preferences' : dialogView === 'assistants' ? 'Connected assistants' : dialogView === 'location' ? 'Delivery location' : dialogView === 'vegetarian' ? 'Vegetarian mode' : dialogView === 'cancel' ? 'Cancel order' : dialogView === 'filters' ? 'Discovery filters' : 'Sign in'}>
       <button className="close-button" aria-label="Close" onClick={() => openDialog(null)}><X size={20} /></button>
       {dialogView === 'cart' && <CartPanel cart={cart} preview={preview} count={count} locked={locked} green={green} ack={ack}
@@ -895,8 +982,11 @@ export default function Home() {
         })}>Yes, cancel order</button>
       </div></>}
 
-      {dialogView === 'location' && profile && <AddressBook key={locationVersion} city={profile.city} activeId={profile.activeAddressId}
-        geocoding={geocoding} load={loadAddresses} lookup={body => api('location/lookup', body)} mutate={mutateAddress} />}
+      {dialogView === 'location' && (profile ? <AddressBook key={locationVersion} city={profile.city} activeId={profile.activeAddressId}
+        initialAction={locationAction} suggested={!profile.address ? guestLocation : undefined}
+        geocoding={geocoding} load={loadAddresses} lookup={body => api('location/lookup', body)} mutate={mutateAddress} /> :
+      <LocationForm key={locationVersion} guest initialCity={guestLocation?.city ?? cities[0]} suggested={guestLocation} initialAction={locationAction}
+        geocoding={geocoding} saving={false} lookup={body => api('guest/lookup', body)} onSave={selectGuestLocation} />)}
       {dialogView === 'vegetarian' && profile && <><div className="location-symbol"><Leaf size={25} /></div><h2>Vegetarian mode</h2><p className="subtitle">Choose which menus you see. Your dietary and allergy preferences still apply.</p>
         <div className="veg-options">{([
           ['off', 'Off', 'Browse all eligible menus.'],
@@ -907,7 +997,7 @@ export default function Home() {
           setMenu(null); setPreview(null); setAck(false); await refreshCart(); openDialog(null);
         })}><span><strong>{title}</strong><small>{description}</small></span><span className="radio-dot" /></button>)}</div>
       </>}
-      {dialogView === 'auth' && <><h2>{registering ? 'Create your account' : 'Sign in to Twiggy'}</h2><p className="subtitle">Save your preferences and pick up where you left off.</p>
+      {dialogView === 'auth' && <><h2>{registering ? 'Create your account' : 'Sign in to Twiggy'}</h2><p className="subtitle">{needsAuthForDraft ? 'Your request is saved as a draft. Sign in or create an account to ask Genie.' : 'Save your preferences and pick up where you left off.'}</p>
         <form onSubmit={event => void signIn(event)} aria-busy={saving} key={String(registering)}>
           {registering && <><label>Name<input name="name" autoComplete="name" required maxLength={80} /></label><label>City<select name="city" aria-label="City">{cities.map(city => <option key={city}>{city}</option>)}</select></label></>}
           <label>Email<input name="email" type="email" autoComplete="email" required /></label><label>Password<input name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'} required minLength={10} maxLength={128} /></label>
@@ -927,7 +1017,9 @@ export default function Home() {
         {dialog === 'profile' && <FoodMemorySettings access={memory} />}
         <div className="profile-extra"><button className="text-button" disabled={saving} onClick={() => openDialog('assistants')}>Connected assistants</button>
           <button className="text-button" disabled={saving} onClick={() => void perform(async () => {
-            await api('auth/logout', {}); setProfile(null); setMessages([]); setThreadId(null); setOlder(null); setRetryTurn(null); setHistoryOpen(false); replaceCart(null); setPreview(null); setOrder(null); setOrders([]); setRestaurants([]); setMenu(null); setAck(false); openDialog(null); selectPanel('browse');
+            await api('auth/logout', {}); setProfile(null); setMessages([]); setThreadId(null); setOlder(null); setRetryTurn(null); setHistoryOpen(false); replaceCart(null); setPreview(null); setOrder(null); setOrders([]); setRestaurants([]); setMenu(null); setAck(false); setMessage(''); guestDraft.current = ''; setNeedsAuthForDraft(false); setGuestLocation(undefined);
+            try { sessionStorage.removeItem(draftKey); sessionStorage.removeItem(guestLocationKey); } catch { /* Storage is optional. */ }
+            openDialog(null); selectPanel('browse');
           })}>Sign out</button></div>
       </>}
       {dialogError && <p className="feedback error" role="alert">{dialogError}</p>}

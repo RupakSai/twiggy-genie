@@ -26,6 +26,7 @@ export function isOpen(restaurant: Pick<Restaurant, 'enabled' | 'openHours'>, no
 }
 
 type Destination = Pick<User, 'lat' | 'lng' | 'city'>;
+type CatalogueProfile = Destination & Pick<User, 'diet' | 'vegMode' | 'allergens'>;
 function deliveryDistance(user: Destination, restaurant: Pick<Restaurant, 'lat' | 'lng'>) {
   const point = user.lat != null && user.lng != null ? { lat: user.lat, lng: user.lng } : cityCenters[user.city as keyof typeof cityCenters];
   return distanceKm(point, restaurant);
@@ -98,7 +99,7 @@ function completeVegMenu(dishes: Pick<Dish, 'diet'>[]) {
 }
 
 type MenuDish = Dish & { restaurant: Restaurant };
-function menuItem(user: User, dish: MenuDish) {
+function menuItem(user: CatalogueProfile, dish: MenuDish) {
   return {
     id: dish.id, name: dish.name, restaurant_id: dish.restaurantId, price: dish.price / 100,
     diet: dish.diet, jain_friendly: dish.jain, spice_level: dish.spice,
@@ -108,7 +109,7 @@ function menuItem(user: User, dish: MenuDish) {
   };
 }
 
-function matchingDishes(user: User, dishes: MenuDish[], filters: Filters) {
+function matchingDishes(user: CatalogueProfile, dishes: MenuDish[], filters: Filters) {
   const limit = Math.min(filters.max_price ?? Infinity, filters.max_total ?? Infinity);
   return dishes.filter(dish => matchesName(dish.name, filters.dish_query) && !incompatibility(user, dish, filters)
     && dish.price > 0 && dish.price / 100 <= limit
@@ -116,7 +117,7 @@ function matchingDishes(user: User, dishes: MenuDish[], filters: Filters) {
     .map(dish => menuItem(user, dish));
 }
 
-function restaurantCard(user: User, restaurant: Restaurant, pureVeg: boolean, eta: number | null, now: Date) {
+function restaurantCard(user: CatalogueProfile, restaurant: Restaurant, pureVeg: boolean, eta: number | null, now: Date) {
   const km = deliveryDistance(user, restaurant);
   const open = isOpen(restaurant, now);
   return {
@@ -128,7 +129,7 @@ function restaurantCard(user: User, restaurant: Restaurant, pureVeg: boolean, et
   };
 }
 
-async function search(user: User, input: z.infer<typeof contracts.search_restaurants.schema>) {
+export async function search(user: CatalogueProfile, input: z.infer<typeof contracts.search_restaurants.schema>) {
   const restaurants = await db.restaurant.findMany({
     where: { city: input.city ?? user.city },
     include: { dishes: { orderBy: [{ rating: 'desc' }, { id: 'asc' }] } },
@@ -243,7 +244,7 @@ async function search(user: User, input: z.infer<typeof contracts.search_restaur
   };
 }
 
-async function menu(user: User, input: z.infer<typeof contracts.get_menu.schema>) {
+export async function menu(user: CatalogueProfile, input: z.infer<typeof contracts.get_menu.schema>) {
   const restaurant = await db.restaurant.findUnique({
     where: { id: input.restaurant_id }, include: { dishes: { orderBy: [{ rating: 'desc' }, { id: 'asc' }] } },
   });

@@ -156,9 +156,13 @@ The previous baseline hit provider HTTP 429 on 29 intents and recorded one spice
 
 The release agent passed **37/40** in the fresh Gemini run at 20:00 IST and **37/40** in the separate deterministic MCP run, both with zero constraint violations. The three unmet expected previews require exact dishes absent from the supplied catalog. The release group, confirmation and Hinglish commerce scenarios and Chrome tracking checks are documented in the [release QA report](QA_REPORT.md#release-verification).
 
+## Guest discovery
+
+First-time visitors can create an account, sign in or dismiss the non-modal welcome. Set a device or manual location to browse restaurant listings and menus as a guest. Guest location and an unsent Genie request stay in the browser tab while authentication is pending. A guest-selected address can prefill the address form. Confirm the address and send the draft when ready. Chat, account data and commerce writes still require authentication.
+
 ## Deployment
 
-The dedicated public review instance is [Twiggy Genie](https://twiggy-genie-assessment.vercel.app). Submit its [Streamable HTTP endpoint](https://twiggy-genie-assessment.vercel.app/mcp) and use the evaluator token endpoint on the same origin.
+The canonical app is [Twiggy Genie](https://twiggy-genie.rupaksai.com). The [portfolio entry](https://rupaksai.com/twiggy-genie) points to the app. Use [Streamable HTTP](https://twiggy-genie.rupaksai.com/mcp) and POST to the [evaluator token endpoint](https://twiggy-genie.rupaksai.com/api/eval/token). The original [assessment alias](https://twiggy-genie-assessment.vercel.app) continues to serve the same endpoints directly. Sessions use host-only cookies, so signing in on one host is independent of the other.
 
 1. Use a clean Git checkout. Keep the supplied catalog, ZIP, per-intent evaluation artifacts and credentials outside Git and Vercel uploads. The organizer approved seeding the private assessment PostgreSQL database. Download access and public redistribution are outside that permission.
 2. Provision managed PostgreSQL near the Vercel function region. Use a dedicated database for the assessment deployment. In a secure local shell, point `DATABASE_URL` at the direct database connection for migration and seeding. If the dataset cannot travel with the repository, keep an authorized local copy at `twiggy_genie_v1/` for this seeding step. [Prisma v6 database connections](https://www.prisma.io/docs/orm/v6/prisma-client/setup-and-configuration/databases-connections)

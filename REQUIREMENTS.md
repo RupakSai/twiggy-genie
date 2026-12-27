@@ -77,3 +77,12 @@ Our source is the original “Twiggy Genie — Complete Development Instructions
 5. Demonstrate Hindi or Hinglish input, and review an editable voice transcript before sending.
 6. Generate a disposable MCP credential, connect the Inspector and demonstrate the shared cart. Revoke the credential afterward.
 7. Discuss the exact-dish catalog limitation and the change that stopped reporting an unrelated menu when an allergen-restricted dish had no match.
+
+
+## Onboarding and domain release
+
+| Requirement | Verification |
+| --- | --- |
+| Dismissible first-visit welcome and guest discovery | Desktop and mobile Playwright cover dismissal, refresh, denied location, manual location, public menus and draft preservation through signup. |
+| Canonical domain and original assessment alias | Both hosts are assigned to the same production project. Only the portfolio path redirects. |
+| Claude | The official SDK and the actual Claude web client are verified separately. See the QA report for the current account status. |

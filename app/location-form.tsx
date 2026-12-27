@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, LocateFixed, Search } from 'lucide-react';
 import { cities, deliveryStates, type SavedAddress, type SavedAddressInput } from '@/lib/contracts';
 
@@ -8,8 +8,11 @@ type Point = { lat: number; lng: number };
 export type Geocoder = 'opencage' | 'private-nominatim' | null;
 export type LocationResult = { city: string; results: (Point & { label: string; precision?: string })[]; warning?: string };
 
-export function LocationForm({ initial, initialCity, geocoding, saving, onSave, lookup, onBack }: {
+export function LocationForm({ initial, suggested, initialAction, guest, initialCity, geocoding, saving, onSave, lookup, onBack }: {
   initial?: SavedAddress;
+  suggested?: SavedAddressInput;
+  initialAction?: 'locate' | 'manual';
+  guest?: boolean;
   initialCity: string;
   geocoding: Geocoder;
   saving: boolean;
@@ -17,18 +20,19 @@ export function LocationForm({ initial, initialCity, geocoding, saving, onSave, 
   lookup: (request: Point | { query: string; city: string }) => Promise<LocationResult>;
   onBack?: () => void;
 }) {
-  const labelChoice = initial?.label && !['Home', 'Work', 'Other'].includes(initial.label) ? 'Custom' : initial?.label ?? 'Home';
+  const base = initial ?? suggested;
+  const labelChoice = base?.label && !['Home', 'Work', 'Other'].includes(base.label) ? 'Custom' : base?.label ?? 'Home';
   const [label, setLabel] = useState(labelChoice);
-  const [custom, setCustom] = useState(labelChoice === 'Custom' ? initial?.label ?? '' : '');
-  const [city, setCity] = useState(initial?.city ?? initialCity);
-  const [street, setStreet] = useState(initial?.street ?? '');
-  const [locality, setLocality] = useState(initial?.locality ?? '');
-  const [postalCode, setPostalCode] = useState(initial?.postalCode ?? '');
-  const [house, setHouse] = useState(initial?.house ?? '');
-  const [pinSource, setPinSource] = useState<SavedAddressInput['pinSource']>(initial?.pinSource ?? 'approximate');
-  const [confirmed, setConfirmed] = useState(false);
-  const [lat, setLat] = useState(initial?.lat?.toString() ?? '');
-  const [lng, setLng] = useState(initial?.lng?.toString() ?? '');
+  const [custom, setCustom] = useState(labelChoice === 'Custom' ? base?.label ?? '' : '');
+  const [city, setCity] = useState(base?.city ?? initialCity);
+  const [street, setStreet] = useState(base?.street ?? '');
+  const [locality, setLocality] = useState(base?.locality ?? '');
+  const [postalCode, setPostalCode] = useState(base?.postalCode ?? '');
+  const [house, setHouse] = useState(base?.house ?? '');
+  const [pinSource, setPinSource] = useState<SavedAddressInput['pinSource']>(base?.pinSource ?? 'approximate');
+  const [confirmed, setConfirmed] = useState(!initial && !!suggested?.confirmed_pin);
+  const [lat, setLat] = useState(base?.lat?.toString() ?? '');
+  const [lng, setLng] = useState(base?.lng?.toString() ?? '');
   const [searched, setSearched] = useState('');
   const [hits, setHits] = useState<LocationResult['results']>([]);
   const [status, setStatus] = useState('');
@@ -74,11 +78,12 @@ export function LocationForm({ initial, initialCity, geocoding, saving, onSave, 
         return;
       }
       const point = { lat: position.coords.latitude, lng: position.coords.longitude };
+      setStatus('Resolving your address…');
       const result = await lookup(point);
       setCity(result.city);
       setPoint(point, 'device');
       setHits([]);
-      setStreet(result.results[0]?.label.slice(0, 250) ?? '');
+      setStreet(result.results[0]?.label.slice(0, 250) ?? (guest ? 'Current location' : ''));
       setHouse(''); setLocality(''); setPostalCode('');
       setStatus(`Device location set (about ${Math.round(position.coords.accuracy)} m accuracy). Check the street and building details.${result.warning ? ' ' + result.warning : ''}`);
     } catch (error) {
@@ -91,6 +96,15 @@ export function LocationForm({ initial, initialCity, geocoding, saving, onSave, 
       requestAnimationFrame(() => addressInput.current?.focus());
     }
   }
+
+  const startLocation = useEffectEvent(() => {
+    if (initialAction === 'locate') void locate();
+    if (initialAction === 'manual') addressInput.current?.focus();
+  });
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => startLocation());
+    return () => cancelAnimationFrame(frame);
+  }, [initialAction]);
 
   const query = [house, street, locality, postalCode].filter(Boolean).join(', ').trim();
   async function search() {
@@ -129,18 +143,18 @@ export function LocationForm({ initial, initialCity, geocoding, saving, onSave, 
 
   return <>
     {onBack && <button className="text-button" onClick={onBack} disabled={saving || busy}>Back to saved addresses</button>}
-    <h2>{initial ? 'Edit delivery address' : 'Where should we deliver?'}</h2>
+    <h2>{guest ? 'Set your browsing location' : initial ? 'Edit delivery address' : 'Where should we deliver?'}</h2>
     <p className="subtitle">Confirm a pin for nearby restaurants and delivery estimates.</p>
     <button className="locate-button" type="button" disabled={busy || saving} onClick={() => void locate()}>
       <LocateFixed size={20} /><span><strong>Use my current location</strong><small>{denied ? 'Check your browser’s location permission' : 'Use your device to locate your delivery area'}</small></span><ArrowRight size={17} />
     </button>
     <form className="location-form" onSubmit={submit}>
       <fieldset disabled={busy || saving} className="address-fields">
-        <div className="form-pair">
+        {!guest && <div className="form-pair">
           <label>Address label<select value={label} onChange={event => setLabel(event.target.value)}>{['Home', 'Work', 'Other', 'Custom'].map(value => <option key={value}>{value}</option>)}</select></label>
           <label>{label === 'Custom' ? 'Custom label' : 'House or flat number'}{label === 'Custom' ? <input value={custom} onChange={event => setCustom(event.target.value)} required maxLength={32} /> : <input value={house} onChange={event => { setHouse(event.target.value); changeAddressField(); }} maxLength={100} />}</label>
-        </div>
-        {label === 'Custom' && <label>House or flat number<input value={house} onChange={event => { setHouse(event.target.value); changeAddressField(); }} maxLength={100} /></label>}
+        </div>}
+        {!guest && label === 'Custom' && <label>House or flat number<input value={house} onChange={event => { setHouse(event.target.value); changeAddressField(); }} maxLength={100} /></label>}
         <label>Delivery address<input ref={addressInput} value={street} onChange={event => { setStreet(event.target.value); changeAddressField(); }} autoComplete="address-line1" placeholder="Building, street" required minLength={3} maxLength={250} /></label>
         <div className="form-pair">
           <label>Area or locality<input value={locality} onChange={event => { setLocality(event.target.value); changeAddressField(); }} maxLength={100} /></label>
@@ -150,7 +164,7 @@ export function LocationForm({ initial, initialCity, geocoding, saving, onSave, 
           <label>City<select value={city} onChange={event => { setCity(event.target.value); clearPoint(); setHits([]); }} aria-label="Delivery city">{cities.map(name => <option key={name}>{name}</option>)}</select></label>
           <label>State<input value={deliveryStates[city as keyof typeof deliveryStates] ?? ''} readOnly /></label>
         </div>
-        <label>Landmark (optional)<input name="landmark" defaultValue={initial?.landmark} maxLength={100} /></label>
+        {!guest && <label>Landmark (optional)<input name="landmark" defaultValue={base?.landmark} maxLength={100} /></label>}
         {geocoding && (pinned || searched === query) && <button className="secondary" type="button" disabled={query.length < 3} onClick={() => void search()}><Search size={16} /> Find this address</button>}
         {!!hits.length && <ul className="address-results">{hits.map(hit => <li key={`${hit.label}-${hit.lat}-${hit.lng}`}><button type="button" className="text-button" onClick={() => {
           setPoint(hit, 'lookup'); setHits([]);
@@ -169,7 +183,7 @@ export function LocationForm({ initial, initialCity, geocoding, saving, onSave, 
         {geocoding && <a className="field-note" href={geocoding === 'opencage' ? 'https://opencagedata.com/credits' : 'https://www.openstreetmap.org/copyright'}>{geocoding === 'opencage' ? 'Address lookup by OpenCage' : 'Location data © OpenStreetMap contributors'}</a>}
       </fieldset>
       {status && <p className="field-note" role="status">{status}</p>}
-      <button className="primary full" disabled={saving || busy}>{saving ? 'Saving…' : geocoding && !pinned && searched !== query ? 'Find this address' : geocoding && !pinned ? 'Use approximate address' : initial ? 'Save changes' : 'Use this address'} <ArrowRight size={17} /></button>
+      <button className="primary full" disabled={saving || busy}>{saving ? 'Saving…' : geocoding && !pinned && searched !== query ? 'Find this address' : geocoding && !pinned ? 'Use approximate address' : guest ? 'Browse nearby restaurants' : initial ? 'Save changes' : 'Use this address'} <ArrowRight size={17} /></button>
     </form>
   </>;
 }

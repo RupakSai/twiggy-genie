@@ -1,5 +1,11 @@
 # Twiggy Genie QA
 
+## Onboarding and canonical domain
+
+- Desktop and mobile onboarding regressions cover guest dismissal, permission denial, manual location, read-only browsing, menu persistence, and the Genie draft through registration and address confirmation. Guest requests share catalog filtering with the authenticated app. The welcome stays hidden for signed-in visitors.
+- The canonical hostname is attached to the existing Vercel project. Vercel accepted the Hostinger CNAME and serves valid HTTPS. The original assessment origin remains assigned to the same project.
+- The signed-in Claude Free account initially showed its one custom connector slot occupied. SDK checks and Claude account checks are tracked separately.
+
 ## Customer refinement and deployment round
 
 - History requests now read account orders directly. A seeded PostgreSQL regression verifies account scope, selection of the second order, restaurant-specific reopening, an empty cart on a closed restaurant and a fresh preview when open.

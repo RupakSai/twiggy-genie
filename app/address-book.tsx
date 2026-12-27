@@ -8,8 +8,10 @@ import { LocationForm, type Geocoder, type LocationResult } from './location-for
 export type AddressAction = { op: 'save'; id?: string; input: SavedAddressInput; activate: boolean }
   | { op: 'select' | 'default' | 'delete'; id: string };
 
-export function AddressBook({ activeId, city, geocoding, load, lookup, mutate }: {
+export function AddressBook({ activeId, city, geocoding, load, lookup, mutate, suggested, initialAction }: {
   activeId: string | null;
+  suggested?: SavedAddressInput;
+  initialAction?: 'locate' | 'manual';
   city: string;
   geocoding: Geocoder;
   load: (signal: AbortSignal) => Promise<SavedAddress[]>;
@@ -52,7 +54,7 @@ export function AddressBook({ activeId, city, geocoding, load, lookup, mutate }:
     : <p className="subtitle" role="status">Loading addresses…</p>}</>;
 
   if (editor || !addresses.length) return <>
-    <LocationForm initial={editor && editor !== 'new' ? editor : undefined} initialCity={city} geocoding={geocoding} saving={saving}
+    <LocationForm initial={editor && editor !== 'new' ? editor : undefined} initialCity={city} suggested={!editor ? suggested : undefined} initialAction={!editor ? initialAction : undefined} geocoding={geocoding} saving={saving}
       lookup={lookup} onBack={addresses.length ? () => showEditor(null) : undefined}
       onSave={input => submit({ op: 'save', input, id: editor && editor !== 'new' ? editor.id : undefined, activate: !editor || editor === 'new' || editor.id === activeId })} />
     {error && <p className="feedback error" role="alert">{error}</p>}
