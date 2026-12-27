@@ -792,3 +792,50 @@ svg { flex-shrink: 0; }
 .voice-error { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; max-width: min(260px, 64vw); padding: 5px 9px; background: var(--surface); border-radius: 7px; box-shadow: 0 2px 8px #0002; color: var(--accent-text); }
 @keyframes voice-wave { from { transform: scaleY(.45); } to { transform: scaleY(1.1); } }
 @media (prefers-reduced-motion: reduce) { .bottom-dock:has(> .floating-composer)::before, .voice-wave i { animation: none; } }
+
+.location-onboarding {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 36px);
+  align-items: start;
+  padding: clamp(23px, 4.5vw, 54px);
+  margin-top: 24px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--tint);
+}
+.location-onboarding-icon {
+  display: grid;
+  place-items: center;
+  width: clamp(54px, 7vw, 88px);
+  aspect-ratio: 1;
+  color: var(--accent-text);
+  border-radius: 24px;
+  background: var(--surface);
+}
+.location-onboarding h2 { font-size: clamp(25px, 4vw, 39px); letter-spacing: -.04em; margin-bottom: 7px; }
+.location-onboarding p { color: var(--muted); margin: 0; }
+.location-onboarding .location-cities { margin-top: 16px; font-size: 13px; }
+.onboarding-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 17px; }
+.welcome-dialog {
+  position: fixed;
+  inset: auto clamp(12px, 4vw, 48px) calc(var(--dock-height, 82px) + 32px) auto;
+  z-index: 8;
+  width: min(440px, calc(100vw - 24px));
+  max-height: min(470px, calc(100dvh - 125px));
+  margin: 0;
+  padding: 24px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: 0 20px 70px #24231c28;
+  animation: genie-in 230ms var(--ease-out) both;
+}
+.welcome-dialog h2 { margin: 14px 0 6px; font-size: 28px; letter-spacing: -.04em; }
+.welcome-dialog .onboarding-actions .text-button { margin-inline-start: 0; }
+@media (max-width: 570px) {
+  .location-onboarding { grid-template-columns: 1fr; }
+  .welcome-dialog { bottom: calc(var(--dock-height, 74px) + 21px); }
+}
+@media (prefers-reduced-motion: reduce) { .welcome-dialog { animation: none; } }

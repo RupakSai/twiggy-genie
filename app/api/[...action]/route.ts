@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { authenticate, cookieName, cookieToken, digest, issueSession, passwordHash, publicProfile, remoteKey, sameOrigin, updateProfile, verifyPassword } from '@/lib/auth';
-import { deliveryAddress, evalProfile, login, paise, profile, register, savedAddressInput, toolNames, vegModes } from '@/lib/contracts';
+import { contracts, coordinatePair, deliveryAddress, evalProfile, login, paise, profile, register, savedAddressInput, toolNames, vegModes } from '@/lib/contracts';
 import { foodMemory } from '@/lib/food-memory';
 import { chat } from '@/lib/agent';
 import { changeConversation, conversationChange, listConversations, readConversation } from '@/lib/conversations';
@@ -11,7 +11,7 @@ import { changePersonalToken, listPersonalTokens, publicMcpUrl, tokenAction } fr
 import { pinForAddress } from '@/lib/location';
 import { changeAddress, listAddresses } from '@/lib/addresses';
 import { addressLookup, geocoder, lookupAddress } from '@/lib/geocoding';
-import { orderStatus, runTool } from '@/lib/commerce';
+import { search, menu, orderStatus, runTool } from '@/lib/commerce';
 import { AppError, db, errorDetails, rateLimit, readJson } from '@/lib/db';
 
 export const runtime = 'nodejs';
@@ -44,6 +44,7 @@ function errorResponse(error: unknown) {
 export async function GET(request: Request, context: Context) {
   try {
     const action = (await context.params).action.join('/');
+    if (action === 'guest/config') return json({ geocoding: geocoder() });
     const user = await authenticate(request, 'web');
     if (action === 'profile') {
       return json({ profile: publicProfile(user), geocoding: geocoder() });
@@ -92,6 +93,25 @@ export async function POST(request: Request, context: Context) {
     const [section, operation, ...extra] = (await context.params).action;
     if (!sameOrigin(request)) throw new AppError('ORIGIN', 'Origin is not allowed.', 403);
     if (extra.length) throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
+    if (section === 'guest') {
+      if (operation === 'lookup') {
+        await rateLimit('guest-geocoding', remoteKey(request), 8, 60);
+        if (geocoder()) await rateLimit('geocoding-service', 'global', 1, 2);
+        return json(await lookupAddress(addressLookup.parse(await readJson(request))));
+      }
+      if (operation === 'search' || operation === 'menu') {
+        await rateLimit('guest-catalogue', remoteKey(request), 90, 60);
+        const { location, filters } = z.object({
+          location: z.object({ city: evalProfile.shape.city, lat: coordinatePair.shape.lat.nullable(), lng: coordinatePair.shape.lng.nullable() })
+            .strict().refine(value => (value.lat == null) === (value.lng == null), 'Provide both coordinates or neither.'),
+          filters: z.unknown(),
+        }).strict().parse(await readJson(request));
+        const guest = { city: location.city, lat: location.lat ?? null, lng: location.lng ?? null, diet: 'nonveg', vegMode: 'off', allergens: [] };
+        if (operation === 'menu') return json(await menu(guest, contracts.get_menu.schema.parse(filters)));
+        return json(await search(guest, { ...contracts.search_restaurants.schema.parse(filters), city: guest.city }));
+      }
+      throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
+    }
     if (section === 'eval' && operation === 'token') {
       const assessment = process.env.EVAL_TOKEN_MODE === 'assessment';
       const secret = process.env.EVAL_TOKEN_SECRET;

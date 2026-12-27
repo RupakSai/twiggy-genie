@@ -26,7 +26,7 @@ test('delivery, discovery, vegetarian mode, Genie and checkout share one cart', 
   const password = 'local-test-password';
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Good food. Close by.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('button', { name: /New to Twiggy/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('Browser Tester');
   await page.getByLabel('City', { exact: true }).selectOption('Hyderabad');
@@ -386,5 +386,48 @@ test('voice transcript stays editable and permission errors stay in the composer
   await expect(page.getByRole('textbox', { name: 'Message Genie' })).toHaveValue('Find dosa');
   await page.getByRole('textbox', { name: 'Message Genie' }).fill('Find vegetarian dosa');
   await expect(page.getByRole('textbox', { name: 'Message Genie' })).toHaveValue('Find vegetarian dosa');
+  await expect(page.locator('.message.user')).toHaveCount(0);
+});
+
+test('guest can dismiss welcome, browse menus and keep an unsent Genie draft', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.permissions, 'query', { value: async () => ({ state: 'denied' }) });
+  });
+  await page.goto('/');
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Twiggy' });
+  await welcome.getByRole('button', { name: 'Continue as a guest' }).click();
+  await page.reload();
+  const setup = page.getByRole('region', { name: 'Good food is closer than you think.' });
+  await expect(welcome).toHaveCount(0);
+  await setup.getByRole('button', { name: 'Use my current location' }).click();
+  const location = page.getByRole('dialog', { name: 'Delivery location' });
+  await expect(location.getByRole('status')).toContainText('permission is blocked');
+  await location.getByRole('button', { name: 'Close', exact: true }).click();
+
+  const prompt = 'Find dosa';
+  const input = page.getByRole('textbox', { name: 'Message Genie' });
+  await input.fill(prompt);
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await location.getByLabel('Delivery city').selectOption('Hyderabad');
+  await location.getByLabel('Delivery address').fill('Public landmark QA');
+  await location.getByRole('button', { name: 'Browse nearby restaurants' }).click();
+  const login = page.getByRole('dialog', { name: 'Sign in' });
+  await expect(login.getByText(/saved as a draft/)).toBeVisible();
+  await login.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('.restaurant').first().click();
+  await expect(page.locator('.dish-row').first()).toBeVisible();
+  await page.reload();
+  await expect(input).toHaveValue(prompt);
+  expect((await page.request.post('/api/tools/add_to_cart', { data: { dish_id: 'D0001' } })).status()).toBe(401);
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await login.getByRole('button', { name: /New to Twiggy/ }).click();
+  await login.getByLabel('Name', { exact: true }).fill('Guest onboarding QA');
+  await login.getByLabel('Email').fill('onboarding-' + randomUUID() + '@example.test');
+  await login.getByLabel('Password').fill('local-test-password');
+  await login.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(location.getByLabel('Delivery address')).toHaveValue('Public landmark QA');
+  await location.getByRole('button', { name: 'Use this address' }).click();
+  await expect(location).toBeHidden();
+  await expect(input).toHaveValue(prompt);
   await expect(page.locator('.message.user')).toHaveCount(0);
 });
