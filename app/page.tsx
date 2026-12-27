@@ -401,6 +401,7 @@ export default function Home() {
   function openDialog(next: typeof dialog) {
     dialogGeneration.current++;
     setDialogError('');
+    if (next === 'auth') setRegistering(false);
     if (next === 'location') setLocationVersion(value => value + 1);
     if (next) setDialogView(next);
     setDialog(next);
