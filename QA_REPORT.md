@@ -4,7 +4,9 @@
 
 - Desktop and mobile onboarding regressions cover guest dismissal, permission denial, manual location, read-only browsing, menu persistence, and the Genie draft through registration and address confirmation. Guest requests share catalog filtering with the authenticated app. The welcome stays hidden for signed-in visitors.
 - The canonical hostname is attached to the existing Vercel project. Vercel accepted the Hostinger CNAME and serves valid HTTPS. The original assessment origin remains assigned to the same project.
-- The signed-in Claude Free account initially showed its one custom connector slot occupied. SDK checks and Claude account checks are tracked separately.
+- Production Chrome passed first-visit onboarding, guest discovery and persistence on desktop and mobile. Live OpenCage reverse lookup used browser-provided test coordinates. The final local suite passed 36 PostgreSQL tests and 12 browser tests, with two duplicate mobile MCP checks skipped. Lint, type checking, production build, dependency audit and secret scan passed.
+- Both portfolio paths return a redirect to the canonical application. The portfolio home, Legal AI and JobScope still responded. Both app origins accepted their own browser requests and rejected a foreign browser origin. The official SDK ran all eight tools against both hosts with customer and evaluator credentials, covering shared state, account isolation, one-time confirmation, expiry, and revocation.
+- In the actual Claude web client, Twiggy Genie authenticated using personal bearer credentials. Claude called search, menu, add-to-cart, view-cart and preview through the canonical endpoint. Its ₹184 vegetarian Idli Sambar appeared in the Twiggy web cart and no order was created before explicit approval.
 
 ## Customer refinement and deployment round
 
