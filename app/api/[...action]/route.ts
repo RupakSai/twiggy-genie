@@ -1,17 +1,18 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { timingSafeEqual } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import { authenticate, cookieName, cookieToken, digest, issueSession, passwordHash, publicProfile, remoteKey, sameOrigin, updateProfile, verifyPassword } from '@/lib/auth';
 import { contracts, coordinatePair, deliveryAddress, evalProfile, login, paise, profile, register, savedAddressInput, toolNames, vegModes } from '@/lib/contracts';
 import { foodMemory } from '@/lib/food-memory';
 import { chat } from '@/lib/agent';
 import { changeConversation, conversationChange, listConversations, readConversation } from '@/lib/conversations';
-import { changePersonalToken, listPersonalTokens, publicMcpUrl, tokenAction } from '@/lib/personal-tokens';
+import { assistantMcpUrl, changePersonalToken, listPersonalTokens, publicMcpUrl, tokenAction } from '@/lib/personal-tokens';
 import { pinForAddress } from '@/lib/location';
 import { changeAddress, listAddresses } from '@/lib/addresses';
 import { addressLookup, geocoder, lookupAddress } from '@/lib/geocoding';
-import { search, menu, orderStatus, runTool } from '@/lib/commerce';
+import { search, menu, orderStatus, readOrderReview, runTool } from '@/lib/commerce';
 import { AppError, db, errorDetails, rateLimit, readJson } from '@/lib/db';
 
 export const runtime = 'nodejs';
@@ -51,7 +52,7 @@ export async function GET(request: Request, context: Context) {
     }
     if (action === 'assistants') {
       await rateLimit('account-read', user.id, 120, 60);
-      return json({ tokens: await listPersonalTokens(user.id), publicUrl: publicMcpUrl() });
+      return json({ tokens: await listPersonalTokens(user.id), publicUrl: publicMcpUrl(), assistantUrl: assistantMcpUrl() });
     }
     if (action === 'conversations' || action.startsWith('conversations/')) {
       await rateLimit('account-read', user.id, 120, 60);
@@ -68,7 +69,36 @@ export async function GET(request: Request, context: Context) {
     if (action === 'food-memory') return json(await foodMemory(user));
     if (action.startsWith('order-status/')) {
       await rateLimit('order-progress', user.id, 240, 60);
-      return json(await runTool(user.id, 'track_order', { order_id: z.uuid().parse(action.slice(13)) }));
+      const [, id, mode] = action.split('/');
+      const orderId = z.uuid().parse(id);
+      if (mode === 'events') {
+        const read = () => runTool(user.id, 'track_order', { order_id: orderId });
+        const initial = await read();
+        if (!('status' in initial)) throw new AppError('ORDER_NOT_FOUND', 'No matching order was found.', 404);
+        const abort = new AbortController();
+        const signal = AbortSignal.any([request.signal, abort.signal]);
+        const encoder = new TextEncoder();
+        const body = new ReadableStream({
+          async start(controller) {
+            try {
+              let current = initial;
+              const deadline = Date.now() + 40_000;
+              while (!signal.aborted) {
+                controller.enqueue(encoder.encode('data: ' + JSON.stringify(current) + '\n\n'));
+                if (current.status === 'DELIVERED' || current.status === 'CANCELLED' || Date.now() >= deadline) break;
+                await wait(5000, undefined, { signal });
+                const next = await read();
+                if (!('status' in next)) break;
+                current = next;
+              }
+            } catch { /* EventSource reconnects after a broken stream. */ }
+            finally { if (!signal.aborted) controller.close(); }
+          },
+          cancel() { abort.abort(); },
+        });
+        return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform' } });
+      }
+      return json(await runTool(user.id, 'track_order', { order_id: orderId }));
     }
     if (action === 'addresses') return json({ addresses: await listAddresses(user.id) });
     if (action === 'orders') {
@@ -249,6 +279,9 @@ export async function POST(request: Request, context: Context) {
     }
     if (section === 'checkout' && !operation) {
       return json(await runTool(user.id, 'place_order', await readJson(request)));
+    }
+    if (section === 'checkout' && operation === 'review' && !extra.length) {
+      return json(await readOrderReview(user.id, await readJson(request)));
     }
     if (section === 'chat' && !operation) {
       await rateLimit('chat', user.id, 25, 60);

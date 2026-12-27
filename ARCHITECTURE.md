@@ -38,6 +38,8 @@ Cart mutations, previews and placement take a PostgreSQL row lock on the user. P
 
 Preview issues a random, opaque confirmation ID and stores only its digest with a five-minute expiry, owner, cart revision and snapshot. Placement checks the owner, revision, expiry, used flag and current eligibility. It recomputes the snapshot and compares it structurally. The same transaction writes the order, consumes the confirmation, clears the cart and advances its revision. A concurrent or repeated request receives a stale or consumed error and can recover the order through tracking. Above ₹2,000, an additional acknowledgement is required.
 
+The personal MCP preview returns the linked account and a Twiggy checkout link. The preview ID travels in the link fragment. The browser submits it to the review route using its own session, and the server checks ownership, expiry and revision before returning the saved snapshot. The signed-in user approves it through the existing checkout transaction. Personal bearer tokens cannot place an order directly. The isolated evaluator protocol retains direct placement. Tracking links require the matching Twiggy browser session and open a durable PostgreSQL order.
+
 Vegetarian mode is independent of the health/safety profile. Dish mode only permits vegetarian dishes. Restaurant mode additionally requires all 25 catalog dishes to be vegetarian, without assumptions about other menu items, facilities or cross-contact. Cart review shows conflicts after a mode or location change and preserves the items. Account users must set a delivery address before preview or placing. Evaluation profiles are exempt so automated tests can use the city centroid.
 
 Genie exposes preview to the browser. An explicit place-order message or checkout button submits the shown confirmation ID. Only the direct browser approval path can invoke placement on behalf of Genie. The model can neither see the confirmation ID nor invoke placement. Cancellation in chat also requires a direct user command. External clients receive the preview ID and are responsible for presenting the order and collecting explicit approval before invoking placement. The ID authenticates the order snapshot and does not establish human consent.
@@ -69,14 +71,14 @@ flowchart LR
     Chat --> Weather[Optional city weather]
     Commerce --> PG[(PostgreSQL)]
     Memory --> PG
-    Card[Chat tracking card] -->|Authenticated polling| Commerce
+    Card[Chat tracking card] -->|Authenticated status events| Commerce
 ```
 
 Food memory derives ratings from completed order snapshots. Recent orders count twice toward frequent dish, restaurant and cuisine labels. Repeated full item/quantity combinations determine the usual meal. Spend is shown as the middle half of observed totals. Disabling memory turns off personalization. Clearing applies an account cutoff without rewriting past orders. All current recommendation and reorder candidates go through shared catalogue or cart validation.
 
 Group planning uses supported counts, per-person and total caps, shared allergy rules and diet-specific searches. Adding a whole meal locks the user, validates the shared cart and commits all lines or none. It requires an empty cart to avoid overwriting existing selections. Checkout still issues its own fresh confirmation. Items and prices remain authoritative in PostgreSQL.
 
-Chat messages persist the order identifier in execution metadata. The client polls the authenticated tracking endpoint every five seconds while the card is visible, stops on terminal states, and reconciles after reload, reconnection or returning to a conversation. PostgreSQL stores order placement, ETA and cancellation timestamps. Both the chat card and MCP derive lifecycle stages from those same fields, so no worker, client-side simulated stages or per-stage model requests are needed.
+Chat messages persist the order identifier in execution metadata. Visible cards subscribe to authenticated order events, reconnect after bounded streams or loss of connectivity, and stop at terminal states. The Orders page refreshes active status independently. PostgreSQL stores order placement, ETA and cancellation timestamps. Both tracking interfaces and MCP derive lifecycle stages from those fields.
 
 Speech recognition and optional speech synthesis run through the browser. Voice input writes editable text to the existing composer. A recognized string never submits automatically. Tool-enabled Gemini turns buffer tentative tool-driving prose. Safe text-only responses can forward incremental provider chunks directly.
 

@@ -24,33 +24,32 @@ export function ConversationTracking({ id }: { id: string }) {
   const done = !!order && terminal(order.status);
   useEffect(() => {
     if (done) return;
-    let current: AbortController | undefined;
-    let timer: ReturnType<typeof setTimeout>;
-    let active = true;
-    async function read() {
-      clearTimeout(timer);
-      if (document.hidden || current) return;
-      current = new AbortController();
-      let finished = false;
-      try {
-        const response = await fetch('/api/order-status/' + id, { cache: 'no-store', signal: current.signal });
-        if (!response.ok) throw new Error();
-        const next: Order = await response.json();
-        if (active) { setOrder(next); setStale(false); setChecked(new Date()); }
-        finished = terminal(next.status);
-      } catch { if (active) setStale(true); }
-      finally {
-        current = undefined;
-        if (active && !finished) timer = setTimeout(read, 5000);
+    let source: EventSource | undefined;
+    function sync() {
+      if (document.hidden || !navigator.onLine) {
+        source?.close(); source = undefined;
+        return;
       }
+      if (source && source.readyState !== EventSource.CLOSED) return;
+      const stream = new EventSource('/api/order-status/' + id + '/events');
+      source = stream;
+      stream.onmessage = event => {
+        if (source !== stream) return;
+        const next: Order = JSON.parse(event.data);
+        setOrder(next); setStale(false); setChecked(new Date());
+        if (terminal(next.status)) stream.close();
+      };
+      stream.onerror = () => { if (source === stream) setStale(true); };
     }
-    void read();
-    window.addEventListener('online', read);
-    document.addEventListener('visibilitychange', read);
+    sync();
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    document.addEventListener('visibilitychange', sync);
     return () => {
-      active = false; clearTimeout(timer); current?.abort();
-      window.removeEventListener('online', read);
-      document.removeEventListener('visibilitychange', read);
+      source?.close(); source = undefined;
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+      document.removeEventListener('visibilitychange', sync);
     };
   }, [id, done]);
   async function cancel() {

@@ -5,12 +5,14 @@ import { Copy, Link2 } from 'lucide-react';
 
 type Credential = { id: string; name: string; createdAt: string; expiresAt: string; lastUsedAt: string | null };
 export type TokenAction = { op: 'create'; name: string; replaceId?: string } | { op: 'revoke'; id: string };
-export type AssistantSettings = { tokens: Credential[]; publicUrl: string | null };
+export type AssistantSettings = { tokens: Credential[]; publicUrl: string | null; assistantUrl: string | null };
 const date = new Intl.DateTimeFormat('en-IN', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export function ConnectedAssistants({ load, change }: {
+export function ConnectedAssistants({ account, load, change, onOrders }: {
+  account: string;
   load: (signal?: AbortSignal) => Promise<AssistantSettings>;
   change: (action: TokenAction) => Promise<{ token?: string }>;
+  onOrders: () => void;
 }) {
   const [settings, setSettings] = useState<AssistantSettings>();
   const [name, setName] = useState('');
@@ -54,17 +56,19 @@ export function ConnectedAssistants({ load, change }: {
   }
 
   const endpoint = settings?.publicUrl ?? 'http://127.0.0.1:3000/mcp';
+  const claudeEndpoint = settings?.assistantUrl;
   return <section className="assistant-settings">
     <span className="location-symbol"><Link2 size={22} /></span>
     <h2>Connected assistants</h2>
-    <p className="subtitle">Use Twiggy from an MCP client. Access tokens can act on your Twiggy cart and orders.</p>
+    <p className="subtitle">Linked Twiggy account <strong>{account}</strong>. This account owns the cart and orders used by your assistant.</p>
+    <p>Assistants can prepare a simulated order. You sign in to Twiggy to review and place it. Track it in <button className="text-button" onClick={onOrders}>Your orders</button>, including after an incognito chat closes.</p>
     <label>MCP server URL<input readOnly value={endpoint} onFocus={event => event.currentTarget.select()} /></label>
     <button className="text-button" onClick={() => void copy(endpoint, 'MCP URL')}><Copy size={15} /> Copy MCP URL</button>
     {!settings?.publicUrl && <p className="field-note">This URL is for local clients. Claude’s cloud connector needs a public HTTPS URL.</p>}
     <details><summary>Set up Claude</summary><ol>
       <li>Create a personal token below.</li>
-      <li>In an individual Claude account, open Connectors and choose + Add → Add custom connector. Name it Twiggy.</li>
-      <li>Enter the public HTTPS MCP URL on port 443. Select API key sign-in and choose Authorization: Bearer.</li>
+      <li>In an individual Claude account, open Connectors and choose + Add → Add custom connector. Name it Twiggy Genie.</li>
+      <li>Enter {claudeEndpoint ? <><code>{claudeEndpoint}</code>{' '}<button className="text-button" onClick={() => void copy(claudeEndpoint, 'Claude MCP URL')}><Copy size={15} /> Copy Claude URL</button>.</> : 'the public HTTPS MCP URL on port 443.'} Select API key sign-in and choose Authorization: Bearer.</li>
       <li>Paste the token in the credential field. Claude adds the Bearer prefix. Click Add, then enable Twiggy from the conversation’s Connectors menu.</li>
     </ol><p className="field-note">For Team or Enterprise, an authorized owner adds the Web connector from Organization settings. A personal Twiggy token grants access to one account. Keep it out of shared connector credentials.</p><a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Claude’s official setup guide</a></details>
     <details><summary>Other MCP clients and ChatGPT</summary><p>For a compatible client, choose Streamable HTTP and set the Authorization header to Bearer followed by your personal token. Test with MCP Inspector or an MCP SDK client.</p>

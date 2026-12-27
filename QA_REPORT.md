@@ -1,5 +1,13 @@
 # Twiggy Genie QA
 
+## Connected account and checkout review
+
+- The reported ₹231 Masala Dosa (Special) order is a real record in the simulator. A read-only production lookup identified the dedicated Twiggy Claude QA account as its owner. The existing personal token supplied Twiggy authentication even when the browser had no Twiggy session.
+- Personal MCP cart, checkout and successful tracking results now identify the linked account. Personal MCP placement returns a checkout-required error. The associated link requires a Twiggy browser session for the same owner and displays the exact saved preview. The evaluator's published direct placement flow remains available to isolated evaluator profiles.
+- The browser regression verifies that bearer-only approval and a different browser account both fail, the linked customer can approve the reviewed total, the confirmation cannot be replayed, and reopening a tracking link after checkout closes still finds the order. Genie now subscribes to authenticated order status events.
+- The separate first-party Claude hostname serves the Twiggy favicon and advertises same-origin Twiggy MCP branding. The portfolio's icon is independent. Existing Claude integrations may still display branding cached for their old URL. Verify the rendered approval prompt in a fresh Claude connection before marking it passed.
+- The deterministic run completed all 40 intents at 20:00 IST with 37 passes and zero constraint violations. The three expected previews still require exact dishes absent from the supplied catalog. The earlier Gemini run remains separate. No new Gemini spending was used for the deterministic check.
+
 ## Onboarding and canonical domain
 
 - Desktop and mobile onboarding regressions cover guest dismissal, permission denial, manual location, read-only browsing, menu persistence, and the Genie draft through registration and address confirmation. Guest requests share catalog filtering with the authenticated app. The welcome stays hidden for signed-in visitors.

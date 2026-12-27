@@ -34,12 +34,16 @@ export function cookieToken(request: Request) {
 }
 
 export async function authenticate(request: Request, purpose: 'web' | 'mcp') {
+  return (await authenticateCredential(request, purpose)).user;
+}
+
+export async function authenticateCredential(request: Request, purpose: 'web' | 'mcp') {
   const token = purpose === 'web' ? cookieToken(request) : request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (token && tokenPattern.test(token)) {
     const hash = digest(token);
     const now = new Date();
     const session = await db.session.findUnique({ where: { digest: hash }, include: { user: true } });
-    if (session?.purpose === purpose && session.expiresAt > now) return session.user;
+    if (session?.purpose === purpose && session.expiresAt > now) return { user: session.user, personal: false };
     if (purpose === 'mcp' && !session) {
       const personal = await db.personalMcpToken.findUnique({ where: { digest: hash }, include: { user: true } });
       if (personal && personal.expiresAt > now) {
@@ -53,7 +57,7 @@ export async function authenticate(request: Request, purpose: 'web' | 'mcp') {
             throw new AppError('UNAUTHORIZED', 'A valid MCP bearer token is required.', 401);
           }
         }
-        return personal.user;
+        return { user: personal.user, personal: true };
       }
     }
   }
