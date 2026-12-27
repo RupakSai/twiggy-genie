@@ -1,5 +1,9 @@
 # Twiggy Genie QA
 
+## Vercel primary domain
+
+The canonical web app, account checkout links and Claude endpoint use `ordertwiggy.vercel.app`. The requested `twiggy-genie.vercel.app` belongs to another project. The assessment alias remains available for the original evaluator. The previous custom subdomain redirects to the Vercel app. Existing Claude connectors need the new URL to obtain independent branding.
+
 ## Connected account and checkout review
 
 - The reported ₹231 Masala Dosa (Special) order is a real record in the simulator. A read-only production lookup identified the dedicated Twiggy Claude QA account as its owner. The existing personal token supplied Twiggy authentication even when the browser had no Twiggy session.
